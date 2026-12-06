@@ -308,7 +308,7 @@ uint32_t LoadedMap::getResourceTile(const MapResource &r, unsigned x, unsigned y
 	switch (r.strategy) {
 	case MapResource::STRAT_RANDOM:
 		if (!reload || std::ranges::find(r.tiles, old) == r.tiles.end())
-			return r.tiles[game->random() % r.tiles.size()];
+			return r.tiles[game->gameRandom() % r.tiles.size()];
 		return old;
 	case MapResource::STRAT_CONNECTED:
 		index = 0;

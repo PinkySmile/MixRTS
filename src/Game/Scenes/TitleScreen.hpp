@@ -26,6 +26,7 @@ private:
 
 	unsigned _anim = 0;
 	unsigned _animTimer = 0;
+	std::shared_ptr<Lobby::ClientConnection> _lobby;
 	std::optional<std::pair<Faction, tgui::Picture::Ptr>> _animShowing;
 	MapInfo _map;
 	tgui::Panel::Ptr _panel;
@@ -36,6 +37,7 @@ private:
 	ColorSliderWidget::Ptr _slider;
 	ColorPlaneWidget::Ptr _plane;
 
+	void _joinLobby(sf::IpAddress addr, unsigned short port);
 	void _initTitle();
 	void _initLobby();
 	void _initMapSelect();
@@ -59,7 +61,7 @@ private:
 	void _placeMapsInPanel();
 
 public:
-	explicit TitleScreen(std::optional<std::string> message = {});
+	explicit TitleScreen(std::optional<std::string> message = {}, std::optional<std::pair<sf::IpAddress, unsigned short>> connect = {});
 	~TitleScreen() override;
 	void render() const override;
 	void renderAbove() const override;
@@ -69,10 +71,6 @@ public:
 
 	static TitleScreen *create(SceneArguments *);
 };
-
-void genSpawnsFurthest(size_t size, std::vector<size_t> &array, const std::vector<char> &teams, const std::vector<Vector2u> &areas);
-void genSpawnsRandom(size_t size, std::vector<size_t> &array, const std::vector<char> &teams, const std::vector<Vector2u> &areas);
-void genSpawns(const std::vector<PlayerArg> &arg, GameStartParams &params);
 
 
 #endif //MIXRTS_TITLESCREEN_HPP

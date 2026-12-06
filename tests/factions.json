@@ -26,6 +26,11 @@
 	"dummy": {
 		"objects": [ "objects.json" ],
 		"animations": [ "animations.json" ],
+		"preview": {
+			"file": "animations.json",
+			"key": "dummy",
+			"size": { "x": 32, "y": 32 }
+		},
 		"ui_path": "ui.lua",
 		"ui_params": {}
 	}

@@ -116,7 +116,6 @@ private:
 	std::string _uiPath;
 	std::string _name;
 	std::string _definition;
-	std::set<std::string> _checksumFiles;
 	std::vector<Animation> _preview;
 	Vector2u _previewSize;
 	mutable SharedLibrary _sl = nullptr;

@@ -1,5 +1,6 @@
 #include <iostream>
 #include <cstdio>
+#include <SFML/Network/IpAddress.hpp>
 #include <SFML/Graphics.hpp>
 #include <nlohmann/json.hpp>
 
@@ -24,6 +25,9 @@
 #include "Scenes/ReplayInGame.hpp"
 #include "Scenes/LoadingScene.hpp"
 #include "Scenes/TitleScreen.hpp"
+#include "Network/Lobby/ServerConnection.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
+#include "Network/Game/Connection.hpp"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -153,6 +157,17 @@ void handleStart(Args &args)
 	game->lobbySettings.settings.shortGame = true;
 	game->lobbySettings.settings.randomSpawn = false;
 
+	if (args.lobbyConnectPort) {
+		std::optional<sf::IpAddress> ip = sf::IpAddress::fromString(args.lobbyHost);
+		auto targs = new TitleScreenArguments();
+
+		if (!ip)
+			throw std::runtime_error("Could not parse lobby host " + args.lobbyHost);
+
+		targs->connect = {*ip, *args.lobbyConnectPort};
+		game->scene.switchScene("title_screen", targs);
+		return;
+	}
 	if (!args.replay.empty()) {
 		ReplayData replay = ReplayData::load(args.replay);
 		// TODO: Check CRCs before starting loading
@@ -164,6 +179,44 @@ void handleStart(Args &args)
 	}
 	game->lobbySettingsValid = !args.players.empty() || !args.map.empty();
 	game->scene.switchScene("title_screen");
+}
+
+static void updateAutostart(const Args &args)
+{
+	static int autostartStage = 0;
+
+	if (!args.lobbyAutostart)
+		return;
+	if (autostartStage >= 2)
+		return;
+	if (game->lobby->startedGame())
+		return;
+	if (!game->lobby->hasJoined())
+		return;
+
+	if (game->lobby->isAdmin()) {
+		if (args.map.empty() || args.players.empty()) {
+			game->logger.error("--lobby-autostart needs --map and --players");
+			autostartStage = 2;
+		} else if (autostartStage == 0) {
+			game->lobby->changeSettings(args.map, LobbySettings{args.speed, false, false});
+			game->lobby->updateSelf(args.players[0]);
+			autostartStage = 1;
+		} else {
+			if (game->lobby->players().size() < *args.lobbyAutostart)
+				return;
+			game->lobby->requestStart();
+			autostartStage = 2;
+		}
+	} else {
+		if (args.players.empty()) {
+			game->logger.error("--lobby-autostart needs --players");
+			autostartStage = 2;
+		} else if (autostartStage == 0) {
+			game->lobby->updateSelf(args.players[0]);
+			autostartStage = 2;
+		}
+	}
 }
 
 int main(int argc, char **argv)
@@ -207,7 +260,8 @@ int main(int argc, char **argv)
 			state,
 			config / "settings.json",
 			state / "latest.log",
-			"assets/NotoSans-Regular.ttf"
+			"assets/NotoSans-Regular.ttf",
+			!args.lobbyServer.has_value()
 		);
 		registerScenes();
 		checkCompilationEnv();
@@ -217,6 +271,16 @@ int main(int argc, char **argv)
 			game->settings.loading = LOADING_ALL;
 		else if (args.preload)
 			game->settings.loading = LOADING_BASE_SPRITES;
+		if (args.lobbyServer) {
+			Lobby::ServerConnection server;
+
+			server.host(*args.lobbyServer);
+			game->logger.info("Lobby server listening on port " + std::to_string(server.getPort()));
+			while (true) {
+				server.update();
+				sf::sleep(sf::milliseconds(1));
+			}
+		}
 		handleStart(args);
 
 		std::filesystem::directory_iterator d2kMusics{"mods/dune2000/music_game"};
@@ -231,9 +295,14 @@ int main(int argc, char **argv)
 		if (args.loadingOnly)
 			game->screen->close();
 		reloadViews(*game->screen, game->gui, game->screen->getSize(), {0, 0}, 1);
+
 		while (game->screen->isOpen()) {
 			Profiler::get().beginFrame();
 			TRY {
+				if (game->lobby) {
+					game->lobby->update();
+					updateAutostart(args);
+				}
 				handleEvents();
 
 				PROFILE_SCOPE("scene_update");

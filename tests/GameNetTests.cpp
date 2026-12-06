@@ -1,0 +1,146 @@
+//
+// Created by PinkySmile on 29/11/2026.
+//
+
+#include <chrono>
+#include <thread>
+#include <vector>
+#include <gtest/gtest.h>
+#include "GameFixture.hpp"
+#include "Network/Exceptions.hpp"
+#include "Network/Game/Connection.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
+#include "Network/Lobby/ServerConnection.hpp"
+#include "UI/UI.hpp"
+
+namespace {
+	class GameNetTest : public GameFixture {
+	};
+
+	bool pump(
+		::Lobby::ServerConnection &server,
+		const std::vector<::Lobby::ClientConnection *> &clients,
+		const std::vector<Netplay::Connection *> &nets,
+		const std::function<bool()> &done,
+		std::chrono::milliseconds budget = std::chrono::seconds(5)
+	)
+	{
+		auto start = std::chrono::steady_clock::now();
+
+		while (!done()) {
+			server.update();
+			for (::Lobby::ClientConnection *client : clients)
+				client->update();
+			for (Netplay::Connection *net : nets)
+				net->update();
+			if (std::chrono::steady_clock::now() - start > budget)
+				return false;
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		return true;
+	}
+
+	bool connectAndJoin(::Lobby::ServerConnection &server, std::vector<::Lobby::ClientConnection *> &clients, ::Lobby::ClientConnection &client, const char *name)
+	{
+		client.connect(sf::IpAddress::LocalHost, server.getPort(), name, HSLColor{214, 375, 919});
+		clients.push_back(&client);
+		return pump(server, clients, {}, [&] { return client.hasJoined(); });
+	}
+}
+
+TEST_F(GameNetTest, ForwardReachesThePeerWithTheSenderId)
+{
+	::Lobby::ServerConnection server;
+	::Lobby::ClientConnection alice;
+	::Lobby::ClientConnection bob;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	server.host(0);
+	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice"));
+	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob"));
+
+	auto toBob = alice.openForward(bob.myId());
+	auto toAlice = bob.openForward(alice.myId());
+	const char payload[] = "hello";
+
+	toBob->send(payload, sizeof(payload) - 1);
+	ASSERT_TRUE(pump(server, clients, {}, [&] { return !toAlice->queue.empty(); }));
+	ASSERT_EQ(toAlice->queue.front().size(), sizeof(payload) - 1);
+	EXPECT_EQ(std::string(toAlice->queue.front().begin(), toAlice->queue.front().end()), "hello");
+}
+
+TEST_F(GameNetTest, ForwardToAnUnknownPlayerIsRejected)
+{
+	::Lobby::ServerConnection server;
+	::Lobby::ClientConnection alice;
+	::Lobby::ClientConnection bob;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	server.host(0);
+	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice"));
+	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob"));
+
+	auto nowhere = alice.openForward(255);
+	const char payload[] = "x";
+	bool rejected = false;
+
+	alice.onError = [&](::Lobby::Connection::Remote &, const ProtoCommon::PacketError &error) {
+		EXPECT_EQ(error.code, static_cast<uint32_t>(ProtoCommon::ERROR_INVALID_DATA));
+		rejected = true;
+	};
+	nowhere->send(payload, 1);
+
+	for (int i = 0; i < 50 && !rejected; i++) {
+		server.update();
+		alice.update();
+		bob.update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	EXPECT_TRUE(rejected);
+}
+
+TEST_F(GameNetTest, HandshakeAgreesOnDelayAndAcksInputs)
+{
+	::Lobby::ServerConnection server;
+	::Lobby::ClientConnection alice;
+	::Lobby::ClientConnection bob;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	server.host(0);
+	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice"));
+	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob"));
+
+	auto toBob = alice.openForward(bob.myId());
+	auto toAlice = bob.openForward(alice.myId());
+	Netplay::Connection aliceGame({Netplay::PeerEndpoint{bob.myId(), 1, toBob}}, 0, 1.f);
+	Netplay::Connection bobGame({Netplay::PeerEndpoint{alice.myId(), 0, toAlice}}, 1, 1.f);
+	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame};
+
+	aliceGame.notifyLoaded();
+	bobGame.notifyLoaded();
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.phase() == Netplay::Phase::Running && bobGame.phase() == Netplay::Phase::Running;
+	}));
+	EXPECT_EQ(aliceGame.delayTicks(), bobGame.delayTicks());
+	EXPECT_GE(aliceGame.delayTicks(), 1u);
+	EXPECT_LE(aliceGame.delayTicks(), static_cast<uint32_t>(Netplay::MAX_INPUT_DELAY));
+
+	std::optional<std::vector<ReplayAction>> received;
+	uint32_t acked = 0;
+
+	bobGame.onInputs = [&](size_t player, uint32_t tick, std::vector<ReplayAction> actions) {
+		EXPECT_EQ(player, 0u);
+		EXPECT_EQ(tick, 1u);
+		received = std::move(actions);
+	};
+	aliceGame.onAck = [&](size_t player, uint32_t tick) {
+		EXPECT_EQ(player, 1u);
+		acked = tick;
+	};
+	aliceGame.sendInputs(1, {UI::SurrenderEvent{false}});
+	ASSERT_TRUE(pump(server, clients, nets, [&] { return received.has_value(); }));
+	ASSERT_EQ(received->size(), 1u);
+	EXPECT_TRUE(std::holds_alternative<UI::SurrenderEvent>(received->front()));
+	bobGame.sendInputs(1, {});
+	ASSERT_TRUE(pump(server, clients, nets, [&] { return acked >= 1; }));
+}

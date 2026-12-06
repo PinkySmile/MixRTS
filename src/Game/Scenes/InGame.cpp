@@ -6,6 +6,8 @@
 #include <fstream>
 #include <sstream>
 #include "InGame.hpp"
+
+#include "NetworkInGame.hpp"
 #include "Data/Player.hpp"
 #include "Data/Effect.hpp"
 #include "Data/Upgrade.hpp"
@@ -14,8 +16,13 @@
 #include "Resources/Game.hpp"
 #include "UI/BaseUI.hpp"
 #include "UI/CombinedUI.hpp"
+#include "UI/NetworkCombinedUI.hpp"
 #include "Data/SaveState.hpp"
 #include "Debug/Profiler.hpp"
+#include "Network/Game/Connection.hpp"
+#include "Network/Game/GameManagerSimulation.hpp"
+#include "Network/RollbackMachine.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
 
 InGameArguments::~InGameArguments() = default;
 
@@ -174,7 +181,7 @@ static std::string replayTimestamp()
 
 void InGame::saveReplay(const std::filesystem::path &dir)
 {
-	if (!this->_recordsReplay() || this->_replaySaved || !game || !game->game)
+	if (!this->_recordsReplay() || this->_replaySaved)
 		return;
 	this->_replaySaved = true;
 	try {
@@ -453,6 +460,8 @@ tgui::Panel::Ptr InGame::getPanel() const
 InGame *InGame::create(SceneArguments *args)
 {
 	checked_cast(params, InGameArguments, args);
+	if (params->net)
+		return new NetworkInGame(params->startParams, params->reportProgressA, params->net);
 	if (params->state)
 		return new InGame(params->state->start, params->state, params->reportProgressA);
 	return new InGame(params->startParams, params->reportProgressA);

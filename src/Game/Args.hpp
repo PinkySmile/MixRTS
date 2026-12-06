@@ -6,6 +6,7 @@
 #define MIXRTS_ARGS_HPP
 
 
+#include <optional>
 #include <string>
 #include <vector>
 #include "Utils.hpp"
@@ -20,6 +21,10 @@ struct Args {
 	std::string replay;
 	std::string map;
 	std::vector<PlayerArg> players;
+	std::optional<unsigned short> lobbyServer;
+	std::string lobbyHost;
+	std::optional<unsigned short> lobbyConnectPort;
+	std::optional<unsigned> lobbyAutostart;
 
 	bool parse(int argc, char **argv);
 };

@@ -92,6 +92,13 @@ public:
 	void save(std::ostream &stream) const;
 	//! Appends one recorded action: the simulation tick as a LEB128, then the action bytes.
 	static void encodeAction(std::vector<uint8_t> &out, const RecordedAction &action);
+	//! Appends one action in the replay-file encoding, without a tick.
+	static void writeAction(std::vector<uint8_t> &out, const ReplayAction &action);
+	//! Reads one action. `consumed` is how many bytes of `data` it used.
+	static ReplayAction readAction(const uint8_t *data, size_t size, size_t &consumed);
+	//! One replay-file player slot for a single tick: a u8 count, then that many actions.
+	static std::vector<uint8_t> encodeTickActions(const std::vector<ReplayAction> &actions);
+	static std::vector<ReplayAction> decodeTickActions(const uint8_t *data, size_t size);
 	//! Reads every complete action. A truncated trailing record is dropped.
 	static std::vector<RecordedAction> decodeActions(const uint8_t *data, size_t size);
 	//! header is a replay saved with no frames. Each buffer is the output of encodeAction for one player.

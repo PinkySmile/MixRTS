@@ -34,17 +34,17 @@ protected:
 	unsigned _crashStateSlot = 0;
 	//! An event may queue an order without a tick. The next update captures once, then clears this.
 	bool _crashStateDirty = false;
+	std::vector<Faction> _loadedFactions;
+	sf::Clock _clock;
+	sf::Clock _clock2;
+	float _timer = 0;
 
 	void _publishCrashAnchor();
 	void _retractCrashAnchor();
 	void _captureCrashState();
 	void _retractCrashState();
-	[[nodiscard]] SaveStateFile _makeStateFile() const;
 	void _writeState();
-	std::vector<Faction> _loadedFactions;
-	sf::Clock _clock;
-	sf::Clock _clock2;
-	float _timer = 0;
+	[[nodiscard]] SaveStateFile _makeStateFile() const;
 
 	InGame(GameStartParams params, std::function<void (const std::string &)> &cb, const GameManager::UIFactory &factory, bool saveReplays, bool spawnStartingObjects = true);
 	InGame(GameStartParams params, std::shared_ptr<const SaveStateFile> state, std::function<void (const std::string &)> &cb);

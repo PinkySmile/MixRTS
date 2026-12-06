@@ -205,8 +205,34 @@ std::vector<std::shared_ptr<UI>> &CombinedUI::getUIs()
 	return this->_uis;
 }
 
+static std::optional<UI::Event> asUiEvent(const ReplayAction &action);
+
+void CombinedUI::setTickActions(std::vector<ReplayAction> actions)
+{
+	this->_tickActions = std::move(actions);
+	this->_tickIndex = 0;
+}
+
+std::optional<UI::Event> CombinedUI::_takeTickAction()
+{
+	while (this->_tickIndex < this->_tickActions.size()) {
+		const ReplayAction &action = this->_tickActions[this->_tickIndex++];
+
+		if (auto *changed = std::get_if<UIChanged>(&action)) {
+			if (changed->index < this->_uis.size())
+				this->_applyUi(changed->index);
+			continue;
+		}
+		if (auto event = asUiEvent(action))
+			return event;
+	}
+	return std::nullopt;
+}
+
 std::optional<UI::Event> CombinedUI::pollEvent()
 {
+	if (auto event = this->_takeTickAction())
+		return event;
 	for (auto &ui : this->_uis) {
 		if (!ui)
 			continue;

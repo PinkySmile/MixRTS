@@ -49,9 +49,11 @@ private:
 
 public:
 	std::string locale;
+	HSLColor playerColor;
+	std::string playerName;
 	LoadingStrategy loading;
 
-	Settings(const std::filesystem::path &path);
+	Settings(const std::filesystem::path &path, std::random_device &rng);
 	~Settings();
 	void save();
 };
@@ -64,9 +66,9 @@ struct MYDLL_API Game {
 	std::filesystem::path config;
 	std::filesystem::path data;
 	std::filesystem::path state;
-	Settings settings;
 	std::random_device random;
 	RandomWrapper gameRandom;
+	Settings settings;
 	Logger logger;
 	sf::Font font;
 	std::string lastIp = "127.0.0.1";
@@ -78,6 +80,8 @@ struct MYDLL_API Game {
 	std::unique_ptr<GameManager> game;
 	SceneManager scene;
 	ModManager modManager;
+	std::shared_ptr<Lobby::ClientConnection> lobby;
+	std::shared_ptr<Netplay::Connection> net;
 	Vector2u mousePos;
 	sol::state lua;
 
@@ -97,7 +101,8 @@ struct MYDLL_API Game {
 		const std::filesystem::path &state,
 		const std::filesystem::path &settingsPath,
 		const std::filesystem::path &loggerPath,
-		const std::filesystem::path &fontPath
+		const std::filesystem::path &fontPath,
+		bool openWindow = true
 	);
 #endif
 	~Game();

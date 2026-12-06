@@ -1,0 +1,114 @@
+//
+// Created by PinkySmile on 29/11/2026.
+//
+
+#ifndef MIXRTS_NET_GAME_CONNECTION_HPP
+#define MIXRTS_NET_GAME_CONNECTION_HPP
+
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <vector>
+#include <SFML/System/Clock.hpp>
+#include "IGameConnection.hpp"
+#include "Network/Transport/ITransport.hpp"
+#include "Resources/MSVCMacros.hpp"
+
+namespace Netplay
+{
+	constexpr int MAX_INPUT_DELAY = 10;
+
+	enum class Phase {
+		WaitingReady,
+		Measuring,
+		Delay,
+		Running
+	};
+
+	struct PeerEndpoint {
+		uint8_t lobbyId = 0;
+		size_t playerIndex = 0;
+		std::shared_ptr<ITransport> transport;
+	};
+
+	//! One match, every peer symmetric. Packets ride on whatever ITransport each peer was given.
+	class MYDLL_API Connection : public IGameConnection {
+	public:
+		static constexpr float PEER_TIMEOUT = 10;
+
+		Connection(std::vector<PeerEndpoint> peers, size_t localIndex, float speed);
+		~Connection() override;
+
+		void update();
+		//! Loading finished. Sends GAME_READY. The timeout does not run before this.
+		void notifyLoaded();
+		//! A lobby PLAYER_LEFT. Aborts if that id is one of the match peers.
+		void peerLeft(uint8_t lobbyId);
+
+		void sendInputs(uint32_t tick, const std::vector<ReplayAction> &actions) override;
+		void reportChecksum(uint32_t tick, uint64_t checksum) override;
+		void quit(uint32_t lastTick) override;
+
+		[[nodiscard]] Phase phase() const;
+		[[nodiscard]] uint32_t delayTicks() const;
+		[[nodiscard]] size_t localIndex() const;
+		[[nodiscard]] bool aborted() const;
+
+	private:
+		struct Peer {
+			uint8_t lobbyId = 0;
+			size_t playerIndex = 0;
+			std::shared_ptr<ITransport> transport;
+			bool ready = false;
+			sf::Clock idle;
+			int pongs = 0;
+			uint32_t worstRtt = 0;
+			bool haveDelay = false;
+			uint32_t reportedRtt = 0;
+			bool quit = false;
+			uint32_t quitTick = 0;
+			uint32_t ackedByThem = 0;
+			uint32_t receivedThrough = 0;
+			std::map<uint32_t, std::vector<uint8_t>> incoming;
+			std::map<uint32_t, sf::Clock> sentPings;
+			std::map<uint32_t, uint64_t> pendingChecksums;
+		};
+
+		void _send(Peer &peer, const void *data, size_t size);
+		void _sendPings();
+		void _beginMeasure();
+		void _finishMeasure();
+		void _tryRun();
+		void _checkReady();
+		void _abort(const std::string &reason);
+		void _desync(uint32_t tick, uint64_t computed, uint64_t received);
+		void _dispatch(Peer &peer, const char *data, size_t size);
+		void _handleInput(Peer &peer, const char *data, size_t size);
+		void _flushIncoming(Peer &peer);
+		void _sendUnacked(Peer &peer);
+		void _compareChecksum(uint32_t tick, uint64_t theirs);
+
+		std::vector<Peer> _peers;
+		size_t _localIndex;
+		float _speed;
+		Phase _phase = Phase::WaitingReady;
+		bool _loaded = false;
+		bool _aborted = false;
+		bool _localQuit = false;
+		bool _desynced = false;
+		int _measurePings = 0;
+		uint32_t _pingSeq = 1;
+		uint32_t _localWorst = 0;
+		uint32_t _delayTicks = 0;
+		sf::Clock _measureClock;
+		sf::Clock _keepalive;
+		std::vector<std::optional<std::vector<uint8_t>>> _outgoing;
+		std::map<uint32_t, uint64_t> _checksums;
+		std::vector<char> _buffer;
+	};
+}
+
+
+#endif //MIXRTS_NET_GAME_CONNECTION_HPP

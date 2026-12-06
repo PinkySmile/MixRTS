@@ -125,8 +125,8 @@ void MockedScreen::displayElement(IntRect rect, Color color)
 		this->_screen->displayElement(rect, color);
 		return;
 	}
-	this->_rect.setPosition(Vector2(rect.position).to<float>());
-	this->_rect.setSize(Vector2(rect.size).to<float>());
+	this->_rect.setPosition(Vector2<int>(rect.position).to<float>());
+	this->_rect.setSize(Vector2<int>(rect.size).to<float>());
 	this->_rect.setFillColor(color);
 	this->draw(this->_rect);
 }
@@ -179,7 +179,7 @@ void MockedScreen::displayShrunkRect(const PreparedShrunkRect &sprite, sf::IntRe
 	int h1 = std::floor(rect.size.y / 2);
 	int h2 = rect.size.y - h1;
 
-	temp.setPosition(Vector2(rect.position).to<float>());
+	temp.setPosition(Vector2<int>(rect.position).to<float>());
 	temp.setTexture(sprite.topLeft.getTexture());
 	temp.setTextureRect({{0, 0}, {w1, h1}});
 	this->draw(temp);

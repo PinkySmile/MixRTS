@@ -295,21 +295,21 @@ void Faction::load(const std::vector<std::string> &allFactions)
 {
 	TRY {
 		for (auto &a : this->_animations)
-			this->_base.loadAnimations(a, this->_loadedAnimations, &this->_checksumFiles);
+			this->_base.loadAnimations(a, this->_loadedAnimations);
 		for (auto &a : this->_sounds)
-			this->_base.loadSounds(a, this->_loadedSounds, &this->_checksumFiles);
+			this->_base.loadSounds(a, this->_loadedSounds);
 		for (auto &e : this->_effects)
-			this->_base.loadEffects(e, this->_loadedAnimations, this->_loadedSounds, this->_loadedEffects, &this->_checksumFiles);
+			this->_base.loadEffects(e, this->_loadedAnimations, this->_loadedSounds, this->_loadedEffects);
 		for (auto &w : this->_warheads)
-			this->_base.loadWarheads(w, this->_loadedWarheads, &this->_checksumFiles);
+			this->_base.loadWarheads(w, this->_loadedWarheads);
 		if (!this->_warheads.empty())
-			this->_base.loadArmors(allFactions, this->_loadedWarheads, &this->_checksumFiles);
+			this->_base.loadArmors(allFactions, this->_loadedWarheads);
 		for (auto &w : this->_weapons)
-			this->_base.loadWeapons(w, this->_loadedAnimations, this->_loadedEffects, this->_loadedSounds, this->_loadedWarheads, this->_loadedWeapons, &this->_checksumFiles);
+			this->_base.loadWeapons(w, this->_loadedAnimations, this->_loadedEffects, this->_loadedSounds, this->_loadedWarheads, this->_loadedWeapons);
 		for (auto &u : this->_objects)
-			this->_base.loadObjects(u, *this, this->_factory, this->_loadedAnimations, this->_loadedSounds, this->_loadedEffects, this->_loadedWeapons, this->_loadedObjects, &this->_checksumFiles);
+			this->_base.loadObjects(u, *this, this->_factory, this->_loadedAnimations, this->_loadedSounds, this->_loadedEffects, this->_loadedWeapons, this->_loadedObjects);
 		for (auto &u : this->_upgrades)
-			this->_base.loadUpgrades(u, *this, this->_loadedUpgrades, &this->_checksumFiles);
+			this->_base.loadUpgrades(u, *this, this->_loadedUpgrades);
 		for (auto &[n, q] : this->_queues)
 			if (q.starportParams)
 				for (auto &u : q.starportParams->units)
@@ -474,12 +474,36 @@ static bool isTextChecksumFile(const std::filesystem::path &path)
 uint32_t Faction::getChecksum() const
 {
 	uint32_t crc = crc32(this->_definition.data(), this->_definition.size());
+	std::set<std::filesystem::path> files;
 
-	for (const auto &id : this->_checksumFiles) {
-		std::filesystem::path file = game->modManager.getPath(id).second;
+	for (auto &a : this->_animations)
+		files.emplace(game->modManager.getPath(RESOURCE(this->_base.getName(), a)).second);
+	for (auto &a : this->_sounds)
+		files.emplace(game->modManager.getPath(RESOURCE(this->_base.getName(), a)).second);
+	for (auto &e : this->_effects)
+		files.emplace(game->modManager.getPath(RESOURCE(this->_base.getName(), e)).second);
+	for (auto &w : this->_warheads)
+		files.emplace(game->modManager.getPath(RESOURCE(this->_base.getName(), w)).second);
+	if (!this->_warheads.empty()) {
+		std::set<std::string> origins;
 
-		crc = crc32File(file, crc, isTextChecksumFile(file));
+		for (auto &faction : game->modManager.getFactionList()) {
+			auto pos = faction.find(':');
+
+			origins.insert(pos == std::string::npos ? faction : faction.substr(0, pos));
+		}
+		for (auto &origin : origins)
+			files.emplace(this->_base.getBase() / "armors" / (origin + ".json"));
 	}
+	for (auto &w : this->_weapons)
+		files.emplace(game->modManager.getPath(RESOURCE(this->_base.getName(), w)).second);
+	for (auto &u : this->_objects)
+		files.emplace(game->modManager.getPath(RESOURCE(this->_base.getName(), u)).second);
+	for (auto &u : this->_upgrades)
+		files.emplace(game->modManager.getPath(RESOURCE(this->_base.getName(), u)).second);
+
+	for (const auto &file : files)
+		crc = crc32File(file, crc, isTextChecksumFile(file));
 	return crc;
 }
 

@@ -46,6 +46,8 @@ public:
 
 	//! Drains every owned UI. Each returned event is recorded with the current tick.
 	virtual std::optional<UI::Event> pollEvent();
+	//! Orders the next pollEvent calls return before the live UI. Used by rollback.
+	void setTickActions(std::vector<ReplayAction> actions);
 	[[nodiscard]] const std::vector<RecordedAction> &getRecordedActions() const;
 	[[nodiscard]] CrashJournal &getCrashJournal();
 
@@ -55,6 +57,7 @@ protected:
 	void _record(const ReplayAction &action);
 	void _record(const UI::Event &event);
 	void _captureEnvironment();
+	std::optional<UI::Event> _takeTickAction();
 
 	GameManager *_manager;
 	std::vector<std::shared_ptr<UI>> _uis;
@@ -62,6 +65,8 @@ protected:
 	bool _enabled = false;
 	std::vector<RecordedAction> _recorded;
 	CrashJournal _journal;
+	std::vector<ReplayAction> _tickActions;
+	size_t _tickIndex = 0;
 
 private:
 	bool _haveEnvironment = false;

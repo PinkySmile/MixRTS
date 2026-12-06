@@ -226,7 +226,7 @@ enum ActionId : uint8_t {
 	ACT_UI = 202,
 };
 
-void writeAction(BinaryWriter &out, const ReplayAction &action)
+void writeReplayAction(BinaryWriter &out, const ReplayAction &action)
 {
 	std::visit([&out](auto &&arg) {
 		using T = std::decay_t<decltype(arg)>;
@@ -297,7 +297,7 @@ void writeAction(BinaryWriter &out, const ReplayAction &action)
 	}, action);
 }
 
-ReplayAction readAction(BinaryReader &in)
+ReplayAction readReplayAction(BinaryReader &in)
 {
 	switch (in.u8()) {
 	case ACT_START_BUILD: {
@@ -407,7 +407,7 @@ ReplayData ReplayData::load(std::istream &stream)
 
 			uint8_t count = in.u8();
 			for (uint8_t i = 0; i < count; i++)
-				data.actions[player].push_back(RecordedAction{frame + 1, readAction(in)});
+				data.actions[player].push_back(RecordedAction{frame + 1, readReplayAction(in)});
 		}
 	}
 	return data;
@@ -460,7 +460,7 @@ void ReplayData::save(std::ostream &stream) const
 			assert_msg(playerFrame.size() <= 255, "Too many actions in one replay frame");
 			out.u8(static_cast<uint8_t>(playerFrame.size()));
 			for (const auto &action : playerFrame)
-				writeAction(out, action);
+				writeReplayAction(out, action);
 		}
 	}
 }
@@ -528,13 +528,71 @@ ReplayData ReplayData::fromGame(
 	return data;
 }
 
+void ReplayData::writeAction(std::vector<uint8_t> &out, const ReplayAction &action)
+{
+	std::ostringstream stream{std::ios::out | std::ios::binary};
+	BinaryWriter writer{stream};
+
+	::writeReplayAction(writer, action);
+
+	std::string bytes = stream.str();
+
+	out.insert(out.end(), bytes.begin(), bytes.end());
+}
+
+ReplayAction ReplayData::readAction(const uint8_t *data, size_t size, size_t &consumed)
+{
+	std::istringstream stream{std::string(reinterpret_cast<const char *>(data), size), std::ios::in | std::ios::binary};
+	BinaryReader reader{stream};
+	ReplayAction action = ::readReplayAction(reader);
+	auto pos = stream.tellg();
+
+	if (pos < 0)
+		throw std::runtime_error("Truncated replay action");
+	consumed = static_cast<size_t>(pos);
+	return action;
+}
+
+std::vector<uint8_t> ReplayData::encodeTickActions(const std::vector<ReplayAction> &actions)
+{
+	if (actions.size() > 255)
+		throw std::runtime_error("Too many actions in one tick");
+
+	std::ostringstream stream{std::ios::out | std::ios::binary};
+	BinaryWriter writer{stream};
+
+	writer.u8(static_cast<uint8_t>(actions.size()));
+	for (const ReplayAction &action : actions)
+		::writeReplayAction(writer, action);
+
+	std::string bytes = stream.str();
+
+	return {bytes.begin(), bytes.end()};
+}
+
+std::vector<ReplayAction> ReplayData::decodeTickActions(const uint8_t *data, size_t size)
+{
+	std::istringstream stream{std::string(reinterpret_cast<const char *>(data), size), std::ios::in | std::ios::binary};
+	BinaryReader reader{stream};
+	uint8_t count = reader.u8();
+	std::vector<ReplayAction> actions;
+
+	actions.reserve(count);
+	for (uint8_t i = 0; i < count; i++)
+		actions.push_back(::readReplayAction(reader));
+	stream.peek();
+	if (!stream.eof())
+		throw std::runtime_error("Tick action blob has trailing bytes");
+	return actions;
+}
+
 void ReplayData::encodeAction(std::vector<uint8_t> &out, const RecordedAction &action)
 {
 	std::ostringstream stream{std::ios::out | std::ios::binary};
 	BinaryWriter writer{stream};
 
 	writer.varint(action.frame);
-	writeAction(writer, action.action);
+	writeReplayAction(writer, action.action);
 
 	std::string bytes = stream.str();
 	out.insert(out.end(), bytes.begin(), bytes.end());
@@ -565,7 +623,7 @@ std::vector<RecordedAction> ReplayData::decodeActions(const uint8_t *data, size_
 
 			if (frame == 0 || frame > UINT32_MAX)
 				break;
-			actions.push_back(RecordedAction{static_cast<uint32_t>(frame), readAction(in)});
+			actions.push_back(RecordedAction{static_cast<uint32_t>(frame), readReplayAction(in)});
 		} catch (const std::runtime_error &) {
 			break;
 		}

@@ -196,6 +196,37 @@ else ()
 endif()
 
 set(MIXRTS_CORE_SOURCES
+	src/Engine/Network/Common/Packet.cpp
+	src/Engine/Network/Common/Packet.hpp
+	src/Engine/Network/Exceptions.hpp
+	src/Engine/Network/Lobby/Assets.cpp
+	src/Engine/Network/Lobby/Assets.hpp
+	src/Engine/Network/Lobby/Connection.cpp
+	src/Engine/Network/Lobby/Connection.hpp
+	src/Engine/Network/Lobby/ClientConnection.cpp
+	src/Engine/Network/Lobby/ClientConnection.hpp
+	src/Engine/Network/Lobby/ILobbyConnection.hpp
+	src/Engine/Network/Lobby/Packet.cpp
+	src/Engine/Network/Lobby/Packet.hpp
+	src/Engine/Network/Lobby/ServerConnection.cpp
+	src/Engine/Network/Lobby/ServerConnection.hpp
+	# src/Engine/Network/Transport/EmWsSocket.cpp
+	# src/Engine/Network/Transport/EmWsSocket.hpp
+	src/Engine/Network/Transport/TCPTransport.cpp
+	src/Engine/Network/Transport/TCPTransport.hpp
+	src/Engine/Network/Transport/ForwardTransport.cpp
+	src/Engine/Network/Transport/ForwardTransport.hpp
+	src/Engine/Network/Transport/ITransport.hpp
+	src/Engine/Network/Game/Packet.cpp
+	src/Engine/Network/Game/Packet.hpp
+	src/Engine/Network/Game/Connection.cpp
+	src/Engine/Network/Game/Connection.hpp
+	src/Engine/Network/Game/IGameConnection.hpp
+	src/Engine/Network/Game/GameManagerSimulation.cpp
+	src/Engine/Network/Game/GameManagerSimulation.hpp
+	src/Engine/Network/RollbackMachine.cpp
+	src/Engine/Network/RollbackMachine.hpp
+
 	src/Engine/Data/Animation.cpp
 	src/Engine/Data/Animation.hpp
 	src/Engine/Data/ConditionalAnim.cpp
@@ -223,6 +254,8 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Data/Logger.hpp
 	src/Engine/Data/Map.cpp
 	src/Engine/Data/Map.hpp
+	src/Engine/Data/Spawns.cpp
+	src/Engine/Data/Spawns.hpp
 	src/Engine/Data/MapState.inl
 	src/Engine/Data/Mod.cpp
 	src/Engine/Data/Mod.hpp
@@ -304,6 +337,8 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/UI/BaseUI.hpp
 	src/Engine/UI/CombinedUI.cpp
 	src/Engine/UI/CombinedUI.hpp
+	src/Engine/UI/NetworkCombinedUI.cpp
+	src/Engine/UI/NetworkCombinedUI.hpp
 	src/Engine/UI/LuaUI.cpp
 	src/Engine/UI/LuaUI.hpp
 	src/Engine/UI/TGUILua.cpp
@@ -349,6 +384,8 @@ add_executable(
 	src/Game/UI/ColorSliderWidget.cpp
 	src/Game/UI/ColorSliderWidget.hpp
 	${EXTRA_SOURCES}
+	src/Game/Scenes/NetworkInGame.cpp
+	src/Game/Scenes/NetworkInGame.hpp
 )
 target_link_libraries(MixRTS MixRTS_Core)
 add_custom_command(TARGET MixRTS POST_BUILD COMMAND cmake -E copy_directory_if_different "${CMAKE_SOURCE_DIR}/assets" "${CMAKE_BINARY_DIR}/assets")
@@ -401,6 +438,9 @@ if (NOT NO_TEST)
 		tests/WeaponTests.cpp
 		tests/AutoAttackTests.cpp
 		tests/StealthTests.cpp
+		tests/LobbyTests.cpp
+		tests/RollbackTests.cpp
+		tests/GameNetTests.cpp
 		tests/main.cpp
 	)
 	target_compile_definitions(MixRTS-tests PRIVATE MOCK)

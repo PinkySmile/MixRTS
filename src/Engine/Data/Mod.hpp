@@ -26,29 +26,27 @@ public:
 	void loadAnimation(const std::filesystem::path &path, const std::string &key, std::vector<Animation> &anims) const;
 	void loadFactions(const std::string &path, std::unordered_map<std::string, Faction> &factions) const;
 	void loadCursors(const std::string &path, std::unordered_map<std::string, CursorAnimation> &cursors) const;
-	void loadSounds(const std::string &path, std::unordered_map<std::string, MultiSound> &sounds, std::set<std::string> *checksumFiles = nullptr) const;
-	void loadAnimations(const std::string &path, std::unordered_map<std::string, std::vector<Animation>> &anims, std::set<std::string> *checksumFiles = nullptr) const;
-	void loadUpgrades(const std::string &path, const Faction &base, std::unordered_map<std::string, Upgrade> &upgrades, std::set<std::string> *checksumFiles = nullptr) const;
+	void loadSounds(const std::string &path, std::unordered_map<std::string, MultiSound> &sounds) const;
+	void loadAnimations(const std::string &path, std::unordered_map<std::string, std::vector<Animation>> &anims) const;
+	void loadUpgrades(const std::string &path, const Faction &base, std::unordered_map<std::string, Upgrade> &upgrades) const;
 	void loadEffects(
 		const std::string &path,
 		const std::unordered_map<std::string, std::vector<Animation>> &anims,
 		const std::unordered_map<std::string, MultiSound> &sounds,
-		std::unordered_map<std::string, Effect> &effects,
-		std::set<std::string> *checksumFiles = nullptr
+		std::unordered_map<std::string, Effect> &effects
 	) const;
-	void loadWarheads(const std::string &path, std::unordered_map<std::string, Warhead> &warheads, std::set<std::string> *checksumFiles = nullptr) const;
+	void loadWarheads(const std::string &path, std::unordered_map<std::string, Warhead> &warheads) const;
 	//! @brief Loads the armor multiplier tables of every mod whose factions are being loaded (armors/<origin>.json) into warheads.
 	//! @param allFactions The full list of every faction id being loaded in this session, used to determine which armor files are needed.
 	//! @param warheads The already loaded warheads (from loadWarheads) that the armor multipliers will be merged into.
-	void loadArmors(const std::vector<std::string> &allFactions, std::unordered_map<std::string, Warhead> &warheads, std::set<std::string> *checksumFiles = nullptr) const;
+	void loadArmors(const std::vector<std::string> &allFactions, std::unordered_map<std::string, Warhead> &warheads) const;
 	void loadWeapons(
 		const std::string &path,
 		const std::unordered_map<std::string, std::vector<Animation>> &anims,
 		const std::unordered_map<std::string, Effect> &effects,
 		const std::unordered_map<std::string, MultiSound> &sounds,
 		const std::unordered_map<std::string, Warhead> &warheads,
-		std::unordered_map<std::string, Weapon> &weapons,
-		std::set<std::string> *checksumFiles = nullptr
+		std::unordered_map<std::string, Weapon> &weapons
 	) const;
 	void loadObjects(
 		const std::string &path,
@@ -58,8 +56,7 @@ public:
 		const std::unordered_map<std::string, MultiSound> &sounds,
 		const std::unordered_map<std::string, Effect> &effects,
 		const std::unordered_map<std::string, Weapon> &weapons,
-		std::unordered_map<std::string, std::shared_ptr<GameObject>> &objects,
-		std::set<std::string> *checksumFiles = nullptr
+		std::unordered_map<std::string, std::shared_ptr<GameObject>> &objects
 	) const;
 	[[nodiscard]] const std::vector<std::string> &getFactions() const;
 	[[nodiscard]] const std::vector<MapInfo> &getMaps() const;

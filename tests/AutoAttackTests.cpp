@@ -276,15 +276,15 @@ TEST_F(AutoAttackTests, Dune2000UnitsAndTurretsTriggerButOtherBuildingsDoNot)
 		for (auto &[id, object] : faction.getObjects()) {
 			if (!id.starts_with("d2k:"))
 				continue;
-			if (!object.getTileData()) {
+			if (!object->getTileData()) {
 				units++;
-				EXPECT_TRUE(object.triggersAutoAttack()) << id << " is a unit: it should trigger automatic attacks";
+				EXPECT_TRUE(object->triggersAutoAttack()) << id << " is a unit: it should trigger automatic attacks";
 			} else if (turrets.contains(id)) {
 				buildings++;
-				EXPECT_TRUE(object.triggersAutoAttack()) << id << " is a turret: it should trigger automatic attacks";
+				EXPECT_TRUE(object->triggersAutoAttack()) << id << " is a turret: it should trigger automatic attacks";
 			} else {
 				buildings++;
-				EXPECT_FALSE(object.triggersAutoAttack()) << id << " is a regular building: it should not trigger automatic attacks";
+				EXPECT_FALSE(object->triggersAutoAttack()) << id << " is a regular building: it should not trigger automatic attacks";
 			}
 		}
 	EXPECT_GT(units, 0u);

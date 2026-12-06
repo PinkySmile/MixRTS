@@ -26,15 +26,23 @@ Mod::Mod(std::filesystem::path base, const nlohmann::json &metadata) :
 	_name(metadata["name"]),
 	_base(std::move(base))
 {
-	std::string folder = metadata["maps_folder"];
+	if (metadata.contains("maps_folder")) {
+		std::string folder = metadata["maps_folder"];
 
-	for (auto &entry : std::filesystem::directory_iterator(this->_base / folder))
-		if (std::filesystem::exists(entry.path() / "map.json")) {
-			this->_maps.emplace_back();
-			this->_maps.back().load(*this, entry.path());
-			this->_maps.back().path = this->_name + ":" + std::filesystem::relative(entry.path(), this->_base).string();
-		}
-	this->_factions = metadata["factions"];
+		for (auto &entry : std::filesystem::directory_iterator(this->_base / folder))
+			if (std::filesystem::exists(entry.path() / "map.json")) {
+				this->_maps.emplace_back();
+				this->_maps.back().load(*this, entry.path());
+				this->_maps.back().path = this->_name + ":" + std::filesystem::relative(entry.path(), this->_base).string();
+			#ifdef _WIN32
+				for (char &c : this->_maps.back().path)
+					if (c == '\\')
+						c = '/';
+			#endif
+			}
+	}
+	if (metadata.contains("factions"))
+		this->_factions = metadata["factions"];
 }
 
 void Mod::loadAnimation(const std::filesystem::path &path, const std::string &key, std::vector<Animation> &anims) const
@@ -69,19 +77,6 @@ void Mod::loadAnimation(const std::filesystem::path &path, const std::string &ke
 			}
 		} CATCH_AND_RETHROW("In key \"" + key + "\"\n")
 	} CATCH_AND_RETHROW("While loading animations file \"" + path.string() + "\"\n")
-}
-
-static void rememberFile(std::set<std::string> *files, const Mod &mod, const std::filesystem::path &fullPath)
-{
-	if (!files)
-		return;
-
-	std::error_code err;
-	std::filesystem::path rel = std::filesystem::relative(fullPath, mod.getBase(), err);
-
-	if (err)
-		rel = fullPath.filename();
-	files->insert(mod.getName() + ":" + rel.generic_string());
 }
 
 void Mod::loadFactions(const std::string &relPath, std::unordered_map<std::string, Faction> &factions) const
@@ -140,12 +135,11 @@ void Mod::loadCursors(const std::string &relPath, std::unordered_map<std::string
 	} CATCH_AND_RETHROW("While loading cursors file \"" + path.second.string() + "\"\n")
 }
 
-void Mod::loadSounds(const std::string &relPath, std::unordered_map<std::string, MultiSound> &sounds, std::set<std::string> *checksumFiles) const
+void Mod::loadSounds(const std::string &relPath, std::unordered_map<std::string, MultiSound> &sounds) const
 {
 	std::pair<Mod *, std::filesystem::path> path = game->modManager.getPath(RESOURCE(this->_name, relPath));
 
 	TRY {
-		rememberFile(checksumFiles, *path.first, path.second);
 		std::ifstream stream{path.second};
 		nlohmann::json json;
 		nlohmann::json gen;
@@ -176,12 +170,11 @@ void Mod::loadSounds(const std::string &relPath, std::unordered_map<std::string,
 	} CATCH_AND_RETHROW("While loading sounds file \"" + path.second.string() + "\"\n")
 }
 
-void Mod::loadAnimations(const std::string &relPath, std::unordered_map<std::string, std::vector<Animation>> &anims, std::set<std::string> *checksumFiles) const
+void Mod::loadAnimations(const std::string &relPath, std::unordered_map<std::string, std::vector<Animation>> &anims) const
 {
 	std::pair<Mod *, std::filesystem::path> path = game->modManager.getPath(RESOURCE(this->_name, relPath));
 
 	TRY {
-		rememberFile(checksumFiles, *path.first, path.second);
 		std::ifstream stream{path.second};
 		nlohmann::json json;
 		nlohmann::json gen;
@@ -247,14 +240,12 @@ void Mod::loadObjects(
 	const std::unordered_map<std::string, MultiSound> &sounds,
 	const std::unordered_map<std::string, Effect> &effects,
 	const std::unordered_map<std::string, Weapon> &weapons,
-	std::unordered_map<std::string, std::shared_ptr<GameObject>> &objects,
-	std::set<std::string> *checksumFiles
+	std::unordered_map<std::string, std::shared_ptr<GameObject>> &objects
 ) const
 {
 	std::pair<Mod *, std::filesystem::path> path = game->modManager.getPath(RESOURCE(this->_name, relPath));
 
 	TRY {
-		rememberFile(checksumFiles, *path.first, path.second);
 		std::ifstream stream{path.second};
 		nlohmann::json json;
 		nlohmann::json gen;
@@ -289,12 +280,11 @@ const std::vector<MapInfo> &Mod::getMaps() const
 	return this->_maps;
 }
 
-void Mod::loadUpgrades(const std::string &relPath, const Faction &base, std::unordered_map<std::string, Upgrade> &upgrades, std::set<std::string> *checksumFiles) const
+void Mod::loadUpgrades(const std::string &relPath, const Faction &base, std::unordered_map<std::string, Upgrade> &upgrades) const
 {
 	std::pair<Mod *, std::filesystem::path> path = game->modManager.getPath(RESOURCE(this->_name, relPath));
 
 	TRY {
-		rememberFile(checksumFiles, *path.first, path.second);
 		std::ifstream stream{path.second};
 		nlohmann::json json;
 		nlohmann::json gen;
@@ -319,12 +309,16 @@ void Mod::loadUpgrades(const std::string &relPath, const Faction &base, std::uno
 	} CATCH_AND_RETHROW("While loading upgrades file \"" + path.second.string() + "\"\n")
 }
 
-void Mod::loadEffects(const std::string &relPath, const std::unordered_map<std::string, std::vector<Animation>> &anims, const std::unordered_map<std::string, MultiSound> &sounds, std::unordered_map<std::string, Effect> &effects, std::set<std::string> *checksumFiles) const
+void Mod::loadEffects(
+	const std::string &relPath,
+	const std::unordered_map<std::string, std::vector<Animation>> &anims,
+	const std::unordered_map<std::string, MultiSound> &sounds,
+	std::unordered_map<std::string, Effect> &effects
+) const
 {
 	std::pair<Mod *, std::filesystem::path> path = game->modManager.getPath(RESOURCE(this->_name, relPath));
 
 	TRY {
-		rememberFile(checksumFiles, *path.first, path.second);
 		std::ifstream stream{path.second};
 		nlohmann::json json;
 		nlohmann::json gen;
@@ -349,12 +343,18 @@ void Mod::loadEffects(const std::string &relPath, const std::unordered_map<std::
 	} CATCH_AND_RETHROW("While loading effects file \"" + path.second.string() + "\"\n")
 }
 
-void Mod::loadWeapons(const std::string &relPath, const std::unordered_map<std::string, std::vector<Animation>> &anims, const std::unordered_map<std::string, Effect> &effects, const std::unordered_map<std::string, MultiSound> &sounds, const std::unordered_map<std::string, Warhead> &warheads, std::unordered_map<std::string, Weapon> &weapons, std::set<std::string> *checksumFiles) const
+void Mod::loadWeapons(
+	const std::string &relPath,
+	const std::unordered_map<std::string, std::vector<Animation>> &anims,
+	const std::unordered_map<std::string, Effect> &effects,
+	const std::unordered_map<std::string, MultiSound> &sounds,
+	const std::unordered_map<std::string, Warhead> &warheads,
+	std::unordered_map<std::string, Weapon> &weapons
+) const
 {
 	std::pair<Mod *, std::filesystem::path> path = game->modManager.getPath(RESOURCE(this->_name, relPath));
 
 	TRY {
-		rememberFile(checksumFiles, *path.first, path.second);
 		std::ifstream stream{path.second};
 		nlohmann::json json;
 		nlohmann::json gen;
@@ -379,12 +379,11 @@ void Mod::loadWeapons(const std::string &relPath, const std::unordered_map<std::
 	} CATCH_AND_RETHROW("While loading weapons file \"" + path.second.string() + "\"\n")
 }
 
-void Mod::loadWarheads(const std::string &relPath, std::unordered_map<std::string, Warhead> &warheads, std::set<std::string> *checksumFiles) const
+void Mod::loadWarheads(const std::string &relPath, std::unordered_map<std::string, Warhead> &warheads) const
 {
 	std::pair<Mod *, std::filesystem::path> path = game->modManager.getPath(RESOURCE(this->_name, relPath));
 
 	TRY {
-		rememberFile(checksumFiles, *path.first, path.second);
 		std::ifstream stream{path.second};
 		nlohmann::json json;
 		nlohmann::json gen;
@@ -409,7 +408,7 @@ void Mod::loadWarheads(const std::string &relPath, std::unordered_map<std::strin
 	} CATCH_AND_RETHROW("While loading warheads file \"" + path.second.string() + "\"\n")
 }
 
-void Mod::loadArmors(const std::vector<std::string> &allFactions, std::unordered_map<std::string, Warhead> &warheads, std::set<std::string> *checksumFiles) const
+void Mod::loadArmors(const std::vector<std::string> &allFactions, std::unordered_map<std::string, Warhead> &warheads) const
 {
 	std::set<std::string> origins;
 
@@ -423,7 +422,6 @@ void Mod::loadArmors(const std::vector<std::string> &allFactions, std::unordered
 		std::filesystem::path fullPath = this->_base / relPath;
 
 		TRY {
-			rememberFile(checksumFiles, *this, fullPath);
 			std::ifstream stream{fullPath};
 			nlohmann::json json;
 
