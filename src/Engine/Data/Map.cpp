@@ -359,14 +359,22 @@ void LoadedMap::refreshTile(unsigned int x, unsigned int y, bool commit, bool re
 	this->renderCache.draw(this->sprite);
 	this->minimap.setPixel({x, y}, this->metadata.mapColors[index]);
 	if (index != old && reload) {
-		this->refreshTile(x - 1, y - 1, false, true);
-		this->refreshTile(x - 1, y, false, true);
-		this->refreshTile(x - 1, y + 1, false, true);
-		this->refreshTile(x, y - 1, false, true);
-		this->refreshTile(x, y + 1, false, true);
-		this->refreshTile(x + 1, y - 1, false, true);
-		this->refreshTile(x + 1, y, false, true);
-		this->refreshTile(x + 1, y + 1, false, true);
+		if (x != 0 && y != 0)
+			this->refreshTile(x - 1, y - 1, false, true);
+		if (x != 0)
+			this->refreshTile(x - 1, y, false, true);
+		if (x != 0 && y < this->grid.gridSize.y - 1)
+			this->refreshTile(x - 1, y + 1, false, true);
+		if (y != 0)
+			this->refreshTile(x, y - 1, false, true);
+		if (x != 0 && y < this->grid.gridSize.y - 1)
+			this->refreshTile(x, y + 1, false, true);
+		if (x != this->grid.gridSize.x - 1 && y != 0)
+			this->refreshTile(x + 1, y - 1, false, true);
+		if (x != this->grid.gridSize.x - 1)
+			this->refreshTile(x + 1, y, false, true);
+		if (x != this->grid.gridSize.x - 1 && y < this->grid.gridSize.y - 1)
+			this->refreshTile(x + 1, y + 1, false, true);
 	}
 	if (commit)
 		this->renderCache.display();
