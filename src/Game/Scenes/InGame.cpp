@@ -261,7 +261,7 @@ void InGame::renderAbove() const
 void InGame::_publishCrashAnchor()
 {
 	PROFILE_SCOPE("Publish crash anchor");
-	if (!this->_saveReplays || this->_crashAnchorPublished || !game || !game->game)
+	if (!this->_saveReplays || this->_crashAnchorPublished)
 		return;
 
 	auto &players = game->game->getPlayers();

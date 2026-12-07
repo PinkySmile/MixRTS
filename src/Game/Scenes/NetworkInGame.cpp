@@ -35,6 +35,7 @@ NetworkInGame::NetworkInGame(
 		this->_netError = why;
 	};
 	this->_net->onDesync = [this](uint32_t tick, uint64_t computed, uint64_t received) {
+		// TODO: Commented because a desync is detected at the start all the time
 		//this->_netError = "Desynced at tick " + std::to_string(tick);
 		if (game)
 			game->logger.error("Desynced at tick " + std::to_string(tick) + " computed " + std::to_string(computed) + " received " + std::to_string(received));
@@ -50,18 +51,9 @@ NetworkInGame::~NetworkInGame()
 		this->saveReplay(game->data / "replays");
 }
 
-void NetworkInGame::update()
-{
-	if (this->_net) {
-		this->_updateNetwork();
-		return;
-	}
-	InGame::update();
-}
-
 void NetworkInGame::consumeEvent(const sf::Event &event)
 {
-	if (this->_net && this->_localUi) {
+	if (this->_localUi) {
 		if (auto key = event.getIf<sf::Event::KeyPressed>()) {
 			if (key->code == sf::Keyboard::Key::Escape)
 				this->_localUi->inject(UI::SurrenderEvent{true});
@@ -172,8 +164,11 @@ void NetworkInGame::_startRollback()
 		game->logger.info("Match running, input delay " + std::to_string(this->_net->delayTicks()) + " ticks");
 }
 
-void NetworkInGame::_updateNetwork()
+void NetworkInGame::update()
 {
+	this->_publishCrashAnchor();
+	if (game->game->takeStateSaveRequest())
+		this->_writeState();
 	if (!this->_netReadySent) {
 		this->_net->notifyLoaded();
 		this->_netReadySent = true;

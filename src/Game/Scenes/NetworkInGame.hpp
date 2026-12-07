@@ -19,7 +19,6 @@ private:
 	bool _netReadySent = false;
 	std::string _netError;
 
-	void _updateNetwork();
 	void _startRollback();
 	void _endNet();
 	void _leaveMatch();
