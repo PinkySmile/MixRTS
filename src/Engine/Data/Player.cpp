@@ -821,7 +821,8 @@ void Player::_handleUiEvent(const UI::DeployUnitEvent &event)
 	}
 	obj->clearOrders();
 	obj->deploy();
-	obj->playDoSound();
+	if (this->_enabled)
+		obj->playDoSound();
 }
 
 void Player::_handleUiEvent(const UI::MoveUnitEvent &event)
@@ -833,7 +834,8 @@ void Player::_handleUiEvent(const UI::MoveUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->moveTo(event.position, MOVEREASON_MOVE_COMMAND);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -847,7 +849,8 @@ void Player::_handleUiEvent(const UI::HarvestUnitEvent &event)
 		obj->clearPrimaryDump();
 		obj->clearOrders();
 		obj->harvest(event.position, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -862,7 +865,8 @@ void Player::_handleUiEvent(const UI::DumpUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->dumpResourcesTo(hole, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -908,7 +912,8 @@ void Player::_handleUiEvent(const UI::AttackUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->attack(target, false, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
