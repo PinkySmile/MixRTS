@@ -5,8 +5,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <iostream>
-#include <map>
 #include <optional>
 #include <vector>
 #include <gtest/gtest.h>
@@ -14,7 +15,11 @@
 #include "Data/Objects/GameObject.hpp"
 #include "Data/Replay.hpp"
 #include "Network/Game/GameManagerSimulation.hpp"
+#include "Network/Inputs/DelayInput.hpp"
+#include "Network/Inputs/ITickInput.hpp"
 #include "Network/RollbackMachine.hpp"
+#include "Resources/Assert.hpp"
+#include "UI/RollbackCombinedUI.hpp"
 #include "UI/UI.hpp"
 
 namespace {
@@ -62,17 +67,41 @@ namespace {
 					this->state = mixByte(this->state, byte);
 			}
 		}
+
+		bool finished() const override
+		{
+			return false;
+		}
 	};
 
 	class FakeNet : public Netplay::IGameConnection {
 	public:
 		bool corrupt = false;
+		std::map<size_t, std::optional<uint32_t>> quits;
 		std::vector<std::pair<uint32_t, uint64_t>> checksums;
+		std::vector<std::tuple<size_t, int64_t, uint32_t>> syncs;
 
-		void sendInputs(uint32_t tick, const std::vector<ReplayAction> &) override
+		void send(const std::vector<ReplayAction> &) override
 		{
-			if (this->onAck)
-				this->onAck(1, tick);
+		}
+
+		std::list<std::vector<ReplayAction>> receive(size_t) override
+		{
+			return {};
+		}
+
+		std::optional<uint32_t> quitIndex(size_t player) const override
+		{
+			auto it = this->quits.find(player);
+
+			if (it == this->quits.end())
+				return std::nullopt;
+			return it->second;
+		}
+
+		void timeSync(size_t player, int64_t diffUs, uint32_t tick) override
+		{
+			this->syncs.emplace_back(player, diffUs, tick);
 		}
 
 		void reportChecksum(uint32_t tick, uint64_t checksum) override
@@ -89,6 +118,64 @@ namespace {
 		}
 	};
 
+	class LocalScript : public Netplay::ITickInput {
+	public:
+		explicit LocalScript(std::function<std::vector<ReplayAction> (uint32_t)> script) :
+			_script(std::move(script))
+		{
+		}
+
+		bool hasInputs() override
+		{
+			return true;
+		}
+
+		void update() override
+		{
+			this->_current = this->_script(this->_next++);
+		}
+
+		std::vector<ReplayAction> getActions() const override
+		{
+			return this->_current;
+		}
+
+	private:
+		std::function<std::vector<ReplayAction> (uint32_t)> _script;
+		uint32_t _next = 1;
+		std::vector<ReplayAction> _current;
+	};
+
+	class RemoteScript : public Netplay::ITickInput {
+	public:
+		std::deque<std::vector<ReplayAction>> queued;
+		bool quit = false;
+
+		bool hasInputs() override
+		{
+			return this->quit || !this->queued.empty();
+		}
+
+		void update() override
+		{
+			assert_exp(this->hasInputs());
+			if (this->queued.empty())
+				this->_current.clear();
+			else {
+				this->_current = std::move(this->queued.front());
+				this->queued.pop_front();
+			}
+		}
+
+		std::vector<ReplayAction> getActions() const override
+		{
+			return this->_current;
+		}
+
+	private:
+		std::vector<ReplayAction> _current;
+	};
+
 	std::vector<ReplayAction> scripted(uint32_t tick, size_t player)
 	{
 		if (player == 0 && tick == 3)
@@ -98,171 +185,22 @@ namespace {
 		return {};
 	}
 
-	void runOnTime(FakeSim &sim, FakeNet &net, Netplay::RollbackMachine &machine, uint32_t ticks)
-	{
-		for (uint32_t tick = 1; tick <= ticks; tick++) {
-			net.onInputs(1, tick, scripted(tick, 1));
-			ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
+	struct Match {
+		FakeSim sim;
+		FakeNet net;
+		LocalScript local;
+		RemoteScript remote;
+		std::vector<Netplay::ITickInput *> inputs;
+		Netplay::RollbackMachine machine;
+
+		explicit Match(std::function<std::vector<ReplayAction> (uint32_t)> script = [](uint32_t tick) { return scripted(tick, 0); }) :
+			local(std::move(script)),
+			inputs{&this->local, &this->remote},
+			machine(this->sim, this->net, this->inputs, 0, 0, 50000)
+		{
 		}
-		EXPECT_EQ(sim.tick(), ticks);
-	}
-}
-
-TEST(RollbackMachineTest, TickActionRoundTrip)
-{
-	std::vector<ReplayAction> actions{UI::SurrenderEvent{true}, UI::StopEvent{}};
-	std::vector<uint8_t> bytes = ReplayData::encodeTickActions(actions);
-	std::vector<ReplayAction> back = ReplayData::decodeTickActions(bytes.data(), bytes.size());
-
-	ASSERT_EQ(back.size(), 2u);
-	ASSERT_TRUE(std::holds_alternative<UI::SurrenderEvent>(back[0]));
-	EXPECT_TRUE(std::get<UI::SurrenderEvent>(back[0]).left);
-	EXPECT_TRUE(std::holds_alternative<UI::StopEvent>(back[1]));
-}
-
-TEST(RollbackMachineTest, OnTimeInputsDoNotRollBack)
-{
-	FakeSim sim;
-	FakeNet net;
-	Netplay::RollbackMachine machine(sim, net, 2, 0, 0);
-	uint32_t next = 1;
-
-	machine.pollLocal = [&] {
-		return scripted(next++, 0);
 	};
 
-	FakeSim reference;
-
-	for (uint32_t tick = 1; tick <= 30; tick++)
-		reference.step({scripted(tick, 0), scripted(tick, 1)});
-	runOnTime(sim, net, machine, 30);
-	EXPECT_EQ(sim.loads, 0);
-	EXPECT_EQ(sim.state, reference.state);
-}
-
-TEST(RollbackMachineTest, LateInputRollsBackOnce)
-{
-	FakeSim sim;
-	FakeNet net;
-	Netplay::RollbackMachine machine(sim, net, 2, 0, 0);
-	uint32_t next = 1;
-
-	machine.pollLocal = [&] {
-		return scripted(next++, 0);
-	};
-	for (int i = 0; i < 8; i++)
-		ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
-	net.onInputs(1, 4, scripted(4, 1));
-	EXPECT_EQ(sim.loads, 1);
-
-	for (uint32_t tick = 1; tick <= 8; tick++)
-		if (tick != 4)
-			net.onInputs(1, tick, {});
-	EXPECT_EQ(sim.loads, 1);
-	while (sim.tick() < 30) {
-		uint32_t upcoming = static_cast<uint32_t>(sim.tick()) + 1;
-
-		net.onInputs(1, upcoming, scripted(upcoming, 1));
-		ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
-	}
-
-	FakeSim reference;
-
-	for (uint32_t tick = 1; tick <= 30; tick++)
-		reference.step({scripted(tick, 0), scripted(tick, 1)});
-	EXPECT_EQ(sim.tick(), 30u);
-	EXPECT_EQ(sim.state, reference.state);
-}
-
-TEST(RollbackMachineTest, LateEmptyInputConfirmsWithoutLoading)
-{
-	FakeSim sim;
-	FakeNet net;
-	Netplay::RollbackMachine machine(sim, net, 2, 0, 0);
-
-	machine.pollLocal = [] { return std::vector<ReplayAction>{}; };
-	for (int i = 0; i < 5; i++)
-		ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
-	for (uint32_t tick = 1; tick <= 5; tick++)
-		net.onInputs(1, tick, {});
-	EXPECT_EQ(sim.loads, 0);
-	EXPECT_EQ(sim.tick(), 5u);
-}
-
-TEST(RollbackMachineTest, MissingInputsStallThenResume)
-{
-	FakeSim sim;
-	FakeNet net;
-	Netplay::RollbackMachine machine(sim, net, 2, 0, 0);
-
-	machine.pollLocal = [] { return std::vector<ReplayAction>{}; };
-	for (uint32_t i = 0; i < Netplay::MAX_ROLLBACK; i++)
-		ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
-	EXPECT_EQ(machine.advance(), Netplay::AdvanceResult::Stalled);
-	EXPECT_EQ(sim.tick(), Netplay::MAX_ROLLBACK);
-	for (uint32_t tick = 1; tick <= Netplay::MAX_ROLLBACK; tick++)
-		net.onInputs(1, tick, {});
-	ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
-	EXPECT_EQ(sim.tick(), Netplay::MAX_ROLLBACK + 1);
-}
-
-TEST(RollbackMachineTest, ChecksumMismatchStopsTheMatch)
-{
-	FakeSim sim;
-	FakeNet net;
-	Netplay::RollbackMachine machine(sim, net, 2, 0, 0);
-	int desyncs = 0;
-
-	machine.pollLocal = [] { return std::vector<ReplayAction>{}; };
-	net.onDesync = [&](uint32_t, uint64_t, uint64_t) {
-		desyncs++;
-		machine.stop();
-	};
-	for (uint32_t tick = 1; tick <= 20; tick++) {
-		net.onInputs(1, tick, {});
-		ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
-	}
-	ASSERT_EQ(net.checksums.size(), 1u);
-	EXPECT_EQ(net.checksums[0].first, 20u);
-	EXPECT_EQ(net.checksums[0].second, sim.state);
-	net.corrupt = true;
-	for (uint32_t tick = 21; tick <= 40 && !machine.stopped(); tick++) {
-		net.onInputs(1, tick, {});
-		machine.advance();
-	}
-	EXPECT_EQ(desyncs, 1);
-	uint64_t stoppedAt = sim.tick();
-
-	EXPECT_EQ(machine.advance(), Netplay::AdvanceResult::Stopped);
-	EXPECT_EQ(sim.tick(), stoppedAt);
-}
-
-TEST(RollbackMachineTest, QuitConfirmsLaterTicksEmpty)
-{
-	FakeSim sim;
-	FakeNet net;
-	Netplay::RollbackMachine machine(sim, net, 2, 0, 0);
-
-	machine.pollLocal = [] { return std::vector<ReplayAction>{}; };
-	for (uint32_t tick = 1; tick <= 5; tick++) {
-		net.onInputs(1, tick, {});
-		ASSERT_EQ(machine.advance(), Netplay::AdvanceResult::Stepped);
-	}
-	net.onPeerQuit(1, 5);
-	for (uint32_t tick = 6; tick <= 40; tick++) {
-		Netplay::AdvanceResult result = machine.advance();
-
-		EXPECT_NE(result, Netplay::AdvanceResult::Stalled);
-		ASSERT_EQ(result, Netplay::AdvanceResult::Stepped);
-	}
-	EXPECT_EQ(sim.tick(), 40u);
-
-	std::vector<std::vector<RecordedAction>> log = machine.confirmedLog();
-
-	EXPECT_TRUE(log[1].empty());
-}
-
-namespace {
 	std::optional<unsigned> objectIndex(const Player &player, const char *id)
 	{
 		for (const GameObject *object : player.state.myObjects)
@@ -280,15 +218,180 @@ namespace {
 	}
 }
 
+TEST(RollbackMachineTest, TickActionRoundTrip)
+{
+	std::vector<ReplayAction> actions{UI::SurrenderEvent{true}, UI::StopEvent{}};
+	std::vector<uint8_t> bytes = ReplayData::encodeTickActions(actions);
+	std::vector<ReplayAction> back = ReplayData::decodeTickActions(bytes.data(), bytes.size());
+
+	ASSERT_EQ(back.size(), 2u);
+	ASSERT_TRUE(std::holds_alternative<UI::SurrenderEvent>(back[0]));
+	EXPECT_TRUE(std::get<UI::SurrenderEvent>(back[0]).left);
+	EXPECT_TRUE(std::holds_alternative<UI::StopEvent>(back[1]));
+}
+
+TEST(RollbackMachineTest, DelayBufferPlaysEmptyTicksFirst)
+{
+	auto inner = std::make_unique<RemoteScript>();
+	RemoteScript *remote = inner.get();
+	Netplay::DelayInput delay(std::move(inner), 2);
+
+	ASSERT_TRUE(delay.hasInputs());
+	delay.update();
+	EXPECT_TRUE(delay.getActions().empty());
+	delay.update();
+	EXPECT_TRUE(delay.getActions().empty());
+	EXPECT_TRUE(remote->queued.empty());
+	remote->queued.push_back({UI::SurrenderEvent{false}});
+	remote->queued.push_back({UI::SurrenderEvent{true}});
+	delay.topUp();
+	delay.update();
+	ASSERT_EQ(delay.getActions().size(), 1u);
+	EXPECT_FALSE(std::get<UI::SurrenderEvent>(delay.getActions()[0]).left);
+	delay.update();
+	ASSERT_EQ(delay.getActions().size(), 1u);
+	EXPECT_TRUE(std::get<UI::SurrenderEvent>(delay.getActions()[0]).left);
+}
+
+TEST(RollbackMachineTest, OnTimeInputsDoNotRollBack)
+{
+	Match match;
+	FakeSim reference;
+
+	for (uint32_t tick = 1; tick <= 30; tick++) {
+		reference.step({scripted(tick, 0), scripted(tick, 1)});
+		match.remote.queued.push_back(scripted(tick, 1));
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	}
+	EXPECT_EQ(match.sim.loads, 0);
+	EXPECT_EQ(match.sim.tick(), 30u);
+	EXPECT_EQ(match.sim.state, reference.state);
+}
+
+TEST(RollbackMachineTest, LateInputRollsBackOnce)
+{
+	Match match;
+
+	for (int i = 0; i < 8; i++)
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	for (uint32_t tick = 1; tick <= 8; tick++)
+		match.remote.queued.push_back(scripted(tick, 1));
+	ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.loads, 1);
+	while (match.sim.tick() < 30) {
+		match.remote.queued.push_back(scripted(static_cast<uint32_t>(match.sim.tick()), 1));
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	}
+
+	FakeSim reference;
+
+	for (uint32_t tick = 1; tick <= 30; tick++)
+		reference.step({scripted(tick, 0), scripted(tick, 1)});
+	EXPECT_EQ(match.sim.tick(), 30u);
+	EXPECT_EQ(match.sim.state, reference.state);
+}
+
+TEST(RollbackMachineTest, LateEmptyInputConfirmsWithoutLoading)
+{
+	Match match;
+
+	for (int i = 0; i < 5; i++)
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	for (uint32_t tick = 1; tick <= 5; tick++)
+		match.remote.queued.push_back({});
+	ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.loads, 0);
+	EXPECT_EQ(match.sim.tick(), 6u);
+}
+
+TEST(RollbackMachineTest, MissingInputsStallThenResume)
+{
+	Match match;
+
+	for (uint32_t i = 0; i < Netplay::MAX_ROLLBACK; i++)
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::NoInputs);
+	EXPECT_EQ(match.sim.tick(), Netplay::MAX_ROLLBACK);
+	for (uint32_t tick = 1; tick <= Netplay::MAX_ROLLBACK; tick++)
+		match.remote.queued.push_back({});
+	ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.tick(), Netplay::MAX_ROLLBACK + 1);
+}
+
+TEST(RollbackMachineTest, ChecksumMismatchIsReported)
+{
+	Match match;
+	int desyncs = 0;
+
+	match.net.onDesync = [&](uint32_t, uint64_t, uint64_t) {
+		desyncs++;
+	};
+	for (uint32_t tick = 1; tick <= 20; tick++) {
+		match.remote.queued.push_back({});
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	}
+	ASSERT_EQ(match.net.checksums.size(), 1u);
+	EXPECT_EQ(match.net.checksums[0].first, 20u);
+	EXPECT_EQ(match.net.checksums[0].second, match.sim.state);
+	match.net.corrupt = true;
+	for (uint32_t tick = 21; tick <= 40; tick++) {
+		match.remote.queued.push_back({});
+		match.machine.update(50000);
+	}
+	EXPECT_EQ(desyncs, 1);
+}
+
+TEST(RollbackMachineTest, QuitConfirmsLaterTicksEmpty)
+{
+	Match match;
+
+	for (uint32_t tick = 1; tick <= 5; tick++) {
+		match.remote.queued.push_back({});
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	}
+	match.remote.quit = true;
+	for (uint32_t tick = 6; tick <= 40; tick++)
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.tick(), 40u);
+
+	std::vector<std::vector<RecordedAction>> log = match.machine.confirmedLog();
+
+	EXPECT_TRUE(log[1].empty());
+}
+
+TEST(RollbackMachineTest, LatePeerClockSkipsATickAndIsClamped)
+{
+	Match match;
+
+	for (int i = 0; i < 4; i++)
+		match.remote.queued.push_back({});
+	ASSERT_EQ(match.machine.update(100000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.tick(), 2u);
+	match.net.onTimeSync(1, 1, -1000000000LL);
+	ASSERT_EQ(match.machine.update(100000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.tick(), 3u);
+}
+
 class RollbackGameTest : public GameFixture {
 };
 
 TEST_F(RollbackGameTest, RollbackMatchesReferenceUnderLag)
 {
+	std::vector<Faction> factions = this->manager->getFactions();
+
+	this->manager.reset();
+	this->manager = std::make_unique<GameManager>(factions, 2, GameManager::GameSettings{.shortGame = false}, [](const std::vector<Faction> &loaded, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) {
+		return std::make_shared<RollbackCombinedUI>(loaded, uiState, manager, owner, mapStates, playerIndex);
+	});
+	this->manager->loadMap("d2k:maps/8PLAY1");
+
 	const auto &areas = this->manager->getLoadedMap().startAreas;
 
 	ASSERT_GE(areas.size(), 2u);
+	this->manager->addPlayer(0, HSLColor{214, 375, 919}, areas[0].to<int>(), 0);
 	this->manager->addPlayer(1, HSLColor{20, 700, 400}, areas[1].to<int>(), 1);
+	this->player = &this->manager->getPlayers()[0];
+	this->player->setEnabled(true);
 	Player &second = this->manager->getPlayers()[1];
 
 	second.setEnabled(false);
@@ -316,8 +419,10 @@ TEST_F(RollbackGameTest, RollbackMatchesReferenceUnderLag)
 	auto &players = this->manager->getPlayers();
 
 	for (uint32_t tick = 1; tick <= 300; tick++) {
-		players[0].getCombinedUI().setTickActions(script(tick, 0));
-		players[1].getCombinedUI().setTickActions(script(tick, 1));
+		checked_cast(first, RollbackCombinedUI, &players[0].getCombinedUI());
+		checked_cast(other, RollbackCombinedUI, &players[1].getCombinedUI());
+		first->setActions(script(tick, 0));
+		other->setActions(script(tick, 1));
 		this->manager->update();
 	}
 
@@ -339,61 +444,76 @@ TEST_F(RollbackGameTest, RollbackMatchesReferenceUnderLag)
 	EXPECT_NE(reference.checksum, start.checksum);
 	this->manager->loadState(start);
 
-	struct LateNet : Netplay::IGameConnection {
-		std::map<uint32_t, std::vector<ReplayAction>> remote;
-		uint32_t delivered = 0;
-
-		void sendInputs(uint32_t tick, const std::vector<ReplayAction> &) override
-		{
-			if (this->onAck)
-				this->onAck(1, tick);
-		}
-
-		void reportChecksum(uint32_t, uint64_t) override
-		{
-		}
-
-		void quit(uint32_t) override
-		{
-		}
-
-		void deliverThrough(uint32_t simTick)
-		{
-			uint32_t upTo = simTick > 5 ? simTick - 5 : 0;
-
-			while (this->delivered < upTo) {
-				this->delivered++;
-				if (this->onInputs)
-					this->onInputs(1, this->delivered, this->remote[this->delivered]);
-			}
-		}
-	};
-
-	LateNet net;
+	FakeNet net;
+	LocalScript local([&](uint32_t tick) { return script(tick, 0); });
+	RemoteScript remote;
+	std::vector<Netplay::ITickInput *> inputs{&local, &remote};
 	Netplay::GameManagerSimulation simulation(*this->manager, 2);
-	Netplay::RollbackMachine machine(simulation, net, 2, 0, 0);
-	uint32_t next = 1;
-
-	for (uint32_t tick = 1; tick <= 300; tick++)
-		net.remote[tick] = script(tick, 1);
-	machine.pollLocal = [&] {
-		return script(next++, 0);
+	Netplay::RollbackMachine machine(simulation, net, inputs, 0, 0, 50000);
+	uint32_t delivered = 0;
+	auto deliver = [&](uint32_t upTo) {
+		while (delivered < upTo) {
+			delivered++;
+			remote.queued.push_back(script(delivered, 1));
+		}
 	};
-	for (int i = 0; i < 300; i++) {
-		Netplay::AdvanceResult result = machine.advance();
 
-		ASSERT_NE(result, Netplay::AdvanceResult::Stalled);
-		ASSERT_EQ(result, Netplay::AdvanceResult::Stepped);
-		net.deliverThrough(static_cast<uint32_t>(simulation.tick()));
+	for (int i = 0; i < 300; i++) {
+		uint64_t tick = simulation.tick();
+
+		deliver(tick > 5 ? static_cast<uint32_t>(tick - 5) : 0);
+		ASSERT_EQ(machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
 	}
-	while (net.delivered < 300) {
-		net.delivered++;
-		net.onInputs(1, net.delivered, net.remote[net.delivered]);
-	}
+	deliver(300);
 
 	GameManager::GameStateSnapshot end;
 
 	this->manager->saveState(end);
 	EXPECT_EQ(end.checksum, reference.checksum);
 	EXPECT_EQ(this->manager->getTick(), 300u);
+}
+
+TEST_F(RollbackGameTest, SyncTestAgreesWithItself)
+{
+	std::vector<Faction> factions = this->manager->getFactions();
+
+	this->manager.reset();
+	this->manager = std::make_unique<GameManager>(factions, 2, GameManager::GameSettings{.shortGame = false}, [](const std::vector<Faction> &loaded, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) {
+		return std::make_shared<RollbackCombinedUI>(loaded, uiState, manager, owner, mapStates, playerIndex);
+	});
+	this->manager->loadMap("d2k:maps/8PLAY1");
+
+	const auto &areas = this->manager->getLoadedMap().startAreas;
+
+	ASSERT_GE(areas.size(), 2u);
+	this->manager->addPlayer(0, HSLColor{214, 375, 919}, areas[0].to<int>(), 0);
+	this->manager->addPlayer(1, HSLColor{20, 700, 400}, areas[1].to<int>(), 1);
+
+	class EmptyInput : public Netplay::ITickInput {
+	public:
+		bool hasInputs() override
+		{
+			return true;
+		}
+
+		void update() override
+		{
+		}
+
+		std::vector<ReplayAction> getActions() const override
+		{
+			return {};
+		}
+	};
+
+	FakeNet net;
+	EmptyInput local;
+	EmptyInput remote;
+	std::vector<Netplay::ITickInput *> inputs{&local, &remote};
+	Netplay::GameManagerSimulation simulation(*this->manager, 2);
+	Netplay::RollbackMachine machine(simulation, net, inputs, 0, 0, 50000);
+
+	for (int i = 0; i < 100; i++)
+		ASSERT_EQ(machine.syncTestUpdate(), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(this->manager->getTick(), 100u);
 }

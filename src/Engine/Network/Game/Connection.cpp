@@ -10,6 +10,7 @@
 #include "Packet.hpp"
 #include "Network/Common/Packet.hpp"
 #include "Network/Exceptions.hpp"
+#include "Resources/Assert.hpp"
 #include "Resources/Game.hpp"
 #ifdef ERROR_INVALID_DATA
 #undef ERROR_INVALID_DATA
@@ -80,8 +81,7 @@ namespace Netplay
 		if (this->_aborted || this->_localQuit)
 			return;
 		this->_aborted = true;
-		if (game)
-			game->logger.error("Match aborted: " + reason);
+		game->logger.error("Match aborted: " + reason);
 		if (this->onAbort)
 			this->onAbort(reason);
 	}
@@ -91,12 +91,11 @@ namespace Netplay
 		if (this->_desynced || this->_aborted)
 			return;
 		this->_desynced = true;
-		if (game)
-			game->logger.error(
-				"Desync at tick " + std::to_string(tick) +
-				" computed " + std::to_string(computed) +
-				" received " + std::to_string(received)
-			);
+		game->logger.error(
+			"Desync at tick " + std::to_string(tick) +
+			" computed " + std::to_string(computed) +
+			" received " + std::to_string(received)
+		);
 
 		ProtoGame::PacketDesyncDetected packet(tick, computed, received);
 
@@ -194,8 +193,7 @@ namespace Netplay
 
 		for (Peer &peer : this->_peers)
 			this->_send(peer, &delay, sizeof(delay));
-		if (game)
-			game->logger.info("Worst RTT " + std::to_string(worst) + "ms");
+		game->logger.info("Worst RTT " + std::to_string(worst) + "ms");
 		this->_tryRun();
 	}
 
@@ -212,7 +210,7 @@ namespace Netplay
 		for (const Peer &peer : this->_peers)
 			maxRtt = std::max(maxRtt, peer.reportedRtt);
 
-		float tickMs = this->_speed > 0 ? 50.f / this->_speed : 50.f;
+		float tickMs = simulationTickMs(this->_speed);
 		int ticks = static_cast<int>(std::ceil(static_cast<float>(maxRtt) / 2.f / tickMs)) + 1;
 
 		if (ticks < 1)
@@ -224,30 +222,43 @@ namespace Netplay
 		this->_keepalive.restart();
 		for (Peer &peer : this->_peers)
 			peer.idle.restart();
-		if (game)
-			game->logger.info("Input delay " + std::to_string(this->_delayTicks) + " ticks (max RTT " + std::to_string(maxRtt) + "ms)");
+		game->logger.info("Input delay " + std::to_string(this->_delayTicks) + " ticks (max RTT " + std::to_string(maxRtt) + "ms)");
+	}
+
+	Connection::Peer &Connection::_peer(size_t playerIndex)
+	{
+		for (Peer &peer : this->_peers)
+			if (peer.playerIndex == playerIndex)
+				return peer;
+		assert_not_reached();
+		return this->_peers.front();
+	}
+
+	const Connection::Peer &Connection::_peer(size_t playerIndex) const
+	{
+		for (const Peer &peer : this->_peers)
+			if (peer.playerIndex == playerIndex)
+				return peer;
+		assert_not_reached();
+		return this->_peers.front();
 	}
 
 	void Connection::_flushIncoming(Peer &peer)
 	{
-		if (!this->onInputs)
-			return;
-		while (peer.incoming.contains(peer.receivedThrough + 1)) {
-			uint32_t tick = peer.receivedThrough + 1;
-			std::vector<uint8_t> blob = std::move(peer.incoming[tick]);
+		while (peer.incoming.contains(peer.nextInput)) {
+			uint32_t index = peer.nextInput;
+			std::vector<uint8_t> blob = std::move(peer.incoming[index]);
 
-			peer.incoming.erase(tick);
-			peer.receivedThrough = tick;
-			if (!this->onInputs)
-				continue;
+			peer.incoming.erase(index);
+			peer.nextInput = index + 1;
 			try {
-				std::vector<ReplayAction> actions = ReplayData::decodeTickActions(blob.data(), blob.size());
-
-				this->onInputs(peer.playerIndex, tick, std::move(actions));
+				peer.inputs.push_back(ReplayData::decodeTickActions(blob.data(), blob.size()));
 			} catch (const std::exception &e) {
 				this->_abort(std::string("Bad input: ") + e.what());
 				return;
 			}
+			if (this->onInputReceived)
+				this->onInputReceived(peer.playerIndex, index);
 		}
 	}
 
@@ -258,14 +269,12 @@ namespace Netplay
 
 		if (packet.ackTick > peer.ackedByThem)
 			peer.ackedByThem = packet.ackTick;
-		if (this->onAck)
-			this->onAck(peer.playerIndex, peer.ackedByThem);
 		for (uint16_t i = 0; i < packet.tickCount; i++) {
 			uint16_t blob = readU16(data + offset);
 			uint32_t tick = packet.firstTick + i;
 
 			offset += 2;
-			if (tick > peer.receivedThrough && !peer.incoming.contains(tick))
+			if (tick >= peer.nextInput && !peer.incoming.contains(tick))
 				peer.incoming.emplace(tick, std::vector<uint8_t>(data + offset, data + offset + blob));
 			offset += blob;
 		}
@@ -358,8 +367,7 @@ namespace Netplay
 				peer.pendingChecksums.erase(packet.sync.tick);
 			return;
 		case ProtoGame::OPCODE_DESYNC_DETECTED:
-			if (game)
-				game->logger.error(packet.desync.toString());
+			game->logger.error(packet.desync.toString());
 			if (!this->_desynced) {
 				this->_desynced = true;
 				if (this->onDesync)
@@ -371,8 +379,10 @@ namespace Netplay
 				return this->_abort("Peer left before the match started");
 			peer.quit = true;
 			peer.quitTick = packet.quit.lastTick;
-			if (this->onPeerQuit)
-				this->onPeerQuit(peer.playerIndex, peer.quitTick);
+			return;
+		case ProtoGame::OPCODE_TIME_SYNC:
+			if (this->onTimeSync)
+				this->onTimeSync(peer.playerIndex, packet.timeSync.tick, packet.timeSync.diffUs);
 			return;
 		default: {
 			ProtoCommon::PacketError error(ProtoCommon::ERROR_UNEXPECTED_OPCODE, opcode, size);
@@ -450,21 +460,49 @@ namespace Netplay
 			}
 
 			uint32_t first = tick - static_cast<uint32_t>(ticks.size());
-			std::vector<char> packet = ProtoGame::PacketGameInput::create(peer.receivedThrough, first, ticks);
+			std::vector<char> packet = ProtoGame::PacketGameInput::create(peer.nextInput - 1, first, ticks);
 
 			this->_send(peer, packet.data(), packet.size());
 		}
 	}
 
-	void Connection::sendInputs(uint32_t tick, const std::vector<ReplayAction> &actions)
+	void Connection::send(const std::vector<ReplayAction> &actions)
 	{
-		if (this->_aborted || this->_localQuit || this->_phase != Phase::Running)
-			return;
-		if (this->_outgoing.size() <= tick)
-			this->_outgoing.resize(tick + 1);
-		this->_outgoing[tick] = ReplayData::encodeTickActions(actions);
+		assert_exp(!this->_aborted && !this->_localQuit && this->_phase == Phase::Running);
+
+		uint32_t index = this->_nextLocal++;
+
+		if (this->_outgoing.size() <= index)
+			this->_outgoing.resize(index + 1);
+		this->_outgoing[index] = ReplayData::encodeTickActions(actions);
 		for (Peer &peer : this->_peers)
 			this->_sendUnacked(peer);
+	}
+
+	std::list<std::vector<ReplayAction>> Connection::receive(size_t playerIndex)
+	{
+		Peer &peer = this->_peer(playerIndex);
+		std::list<std::vector<ReplayAction>> out;
+
+		out.swap(peer.inputs);
+		return out;
+	}
+
+	std::optional<uint32_t> Connection::quitIndex(size_t playerIndex) const
+	{
+		const Peer &peer = this->_peer(playerIndex);
+
+		if (!peer.quit)
+			return std::nullopt;
+		return peer.quitTick;
+	}
+
+	void Connection::timeSync(size_t playerIndex, int64_t diffUs, uint32_t tick)
+	{
+		Peer &peer = this->_peer(playerIndex);
+		ProtoGame::PacketTimeSync packet(tick, diffUs);
+
+		this->_send(peer, &packet, sizeof(packet));
 	}
 
 	void Connection::reportChecksum(uint32_t tick, uint64_t checksum)

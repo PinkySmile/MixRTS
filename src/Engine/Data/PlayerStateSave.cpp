@@ -106,6 +106,7 @@ void Player::saveState(StateSaveContext &ctx) const
 
 	out.boolean(this->_lost);
 	out.boolean(this->_won);
+	out.boolean(this->_surrendered);
 	out.boolean(this->debugUnlock);
 	out.boolean(this->state.hasRadar);
 	out.u32(this->state.consumedPower);
@@ -192,6 +193,7 @@ void Player::loadState(StateLoadContext &ctx)
 
 	this->_lost = in.boolean();
 	this->_won = in.boolean();
+	this->_surrendered = in.boolean();
 	this->debugUnlock = in.boolean();
 	this->state.hasRadar = in.boolean();
 	this->state.consumedPower = in.u32();

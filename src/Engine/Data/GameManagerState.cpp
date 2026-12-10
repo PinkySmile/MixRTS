@@ -16,12 +16,12 @@
 #include "Utils.hpp"
 
 namespace {
-	constexpr uint8_t STATE_VERSION = 1;
+	constexpr uint8_t STATE_VERSION = 2;
 	constexpr uint32_t NULL_REF = UINT32_MAX;
 
 	void patchTerrainBits(pfGridType &cell, uint32_t low)
 	{
-		cell = (cell & ~0x3FFu) | low;
+		cell = (cell & ~GRIDMASK_PATHFINDING) | low;
 	}
 
 	void restoreRng(RandomWrapper::SerializedWrapper saved)
@@ -252,8 +252,8 @@ void GameManager::loadState(StateReader &in)
 			continue;
 		this->_map.grid.grid[i] = terrain[i];
 		terrainChanged[i] = 1;
-		if ((previous & 0x3FF) != (terrain[i] & 0x3FF)) {
-			uint32_t low = terrain[i] & 0x3FF;
+		if ((previous & GRIDMASK_PATHFINDING) != (terrain[i] & GRIDMASK_PATHFINDING)) {
+			uint32_t low = terrain[i] & GRIDMASK_PATHFINDING;
 			unsigned x = static_cast<unsigned>(i % this->_map.grid.gridSize.x);
 			unsigned y = static_cast<unsigned>(i / this->_map.grid.gridSize.x);
 
@@ -285,8 +285,8 @@ void GameManager::loadState(StateReader &in)
 		in.span(saved);
 		assert_exp(saved.size() == state.grid.size());
 		for (size_t i = 0; i < saved.size(); i++) {
-			if ((state.grid[i] & 0x3FF) != (saved[i] & 0x3FF))
-				patchTerrainBits(state.pathFindingGrid.grid[i], saved[i] & 0x3FF);
+			if ((state.grid[i] & GRIDMASK_PATHFINDING) != (saved[i] & GRIDMASK_PATHFINDING))
+				patchTerrainBits(state.pathFindingGrid.grid[i], saved[i] & GRIDMASK_PATHFINDING);
 			state.grid[i] = saved[i];
 		}
 	}

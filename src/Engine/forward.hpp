@@ -11,7 +11,6 @@
 class GameObject;
 class Animation;
 class Upgrade;
-class NetworkCombinedUI;
 class ConditionalAnim;
 class Cursor;
 class CursorAnimation;

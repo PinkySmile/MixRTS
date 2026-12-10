@@ -5,36 +5,45 @@
 #include <algorithm>
 #include "GameManagerSimulation.hpp"
 #include "Data/Player.hpp"
+#include "Resources/Assert.hpp"
+#include "UI/RollbackCombinedUI.hpp"
 
 namespace Netplay {
 	GameManagerSimulation::GameManagerSimulation(GameManager &manager, size_t playerCount) :
-	_manager(&manager),
-	_playerCount(playerCount)
-{
-}
+		_manager(&manager),
+		_playerCount(playerCount)
+	{
+	}
 
-uint64_t GameManagerSimulation::tick() const
-{
-	return this->_manager->getTick();
-}
+	uint64_t GameManagerSimulation::tick() const
+	{
+		return this->_manager->getTick();
+	}
 
-void GameManagerSimulation::save(GameManager::GameStateSnapshot &out)
-{
-	this->_manager->saveState(out);
-}
+	void GameManagerSimulation::save(GameManager::GameStateSnapshot &out)
+	{
+		this->_manager->saveState(out);
+	}
 
-void GameManagerSimulation::load(const GameManager::GameStateSnapshot &snapshot)
-{
-	this->_manager->loadState(snapshot);
-}
+	void GameManagerSimulation::load(const GameManager::GameStateSnapshot &snapshot)
+	{
+		this->_manager->loadState(snapshot);
+	}
 
-void GameManagerSimulation::step(const std::vector<std::vector<ReplayAction>> &inputs)
-{
-	std::vector<Player> &players = this->_manager->getPlayers();
-	size_t count = std::min(this->_playerCount, players.size());
+	void GameManagerSimulation::step(const std::vector<std::vector<ReplayAction>> &inputs)
+	{
+		std::vector<Player> &players = this->_manager->getPlayers();
 
-	for (size_t i = 0; i < count && i < inputs.size(); i++)
-		players[i].getCombinedUI().setTickActions(inputs[i]);
-	this->_manager->update();
-}
+		assert_exp(inputs.size() >= this->_playerCount);
+		for (size_t i = 0; i < this->_playerCount; i++) {
+			checked_cast(ui, RollbackCombinedUI, &players[i].getCombinedUI());
+			ui->setActions(inputs[i]);
+		}
+		this->_manager->update();
+	}
+
+	bool GameManagerSimulation::finished() const
+	{
+		return this->_manager->finished;
+	}
 }

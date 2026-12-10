@@ -226,6 +226,13 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Network/Game/GameManagerSimulation.hpp
 	src/Engine/Network/RollbackMachine.cpp
 	src/Engine/Network/RollbackMachine.hpp
+	src/Engine/Network/Inputs/ITickInput.hpp
+	src/Engine/Network/Inputs/LocalInput.cpp
+	src/Engine/Network/Inputs/LocalInput.hpp
+	src/Engine/Network/Inputs/RemoteInput.cpp
+	src/Engine/Network/Inputs/RemoteInput.hpp
+	src/Engine/Network/Inputs/DelayInput.cpp
+	src/Engine/Network/Inputs/DelayInput.hpp
 
 	src/Engine/Data/Animation.cpp
 	src/Engine/Data/Animation.hpp
@@ -337,8 +344,12 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/UI/BaseUI.hpp
 	src/Engine/UI/CombinedUI.cpp
 	src/Engine/UI/CombinedUI.hpp
-	src/Engine/UI/NetworkCombinedUI.cpp
-	src/Engine/UI/NetworkCombinedUI.hpp
+	src/Engine/UI/ReplayCombinedUI.cpp
+	src/Engine/UI/ReplayCombinedUI.hpp
+	src/Engine/UI/RollbackCombinedUI.cpp
+	src/Engine/UI/RollbackCombinedUI.hpp
+	src/Engine/UI/ActionConversion.cpp
+	src/Engine/UI/ActionConversion.hpp
 	src/Engine/UI/LuaUI.cpp
 	src/Engine/UI/LuaUI.hpp
 	src/Engine/UI/TGUILua.cpp

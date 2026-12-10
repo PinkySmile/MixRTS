@@ -113,6 +113,18 @@ namespace ProtoGame
 		return "GAME_QUIT last=" + std::to_string(this->lastTick);
 	}
 
+	PacketTimeSync::PacketTimeSync(uint32_t tick, int64_t diffUs) :
+		opcode(OPCODE_TIME_SYNC),
+		tick(tick),
+		diffUs(diffUs)
+	{
+	}
+
+	std::string PacketTimeSync::toString() const
+	{
+		return "TIME_SYNC tick=" + std::to_string(this->tick) + " diffUs=" + std::to_string(this->diffUs);
+	}
+
 	std::string Packet::toString() const
 	{
 		switch (this->opcode) {
@@ -128,6 +140,8 @@ namespace ProtoGame
 			return this->desync.toString();
 		case OPCODE_GAME_QUIT:
 			return this->quit.toString();
+		case OPCODE_TIME_SYNC:
+			return this->timeSync.toString();
 		default:
 			return "GAME opcode " + std::to_string(this->opcode);
 		}
@@ -171,6 +185,8 @@ namespace ProtoGame
 			return size == sizeof(PacketDesyncDetected);
 		case OPCODE_GAME_QUIT:
 			return size == sizeof(PacketGameQuit);
+		case OPCODE_TIME_SYNC:
+			return size == sizeof(PacketTimeSync);
 		default:
 			return false;
 		}

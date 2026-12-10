@@ -6,14 +6,23 @@
 #define MIXRTS_NETWORKINGAME_HPP
 
 
+#include <vector>
 #include "InGame.hpp"
+
+namespace Netplay {
+	class DelayInput;
+	class LocalInput;
+	class RemoteInput;
+}
 
 class NetworkInGame : public InGame {
 private:
 	std::shared_ptr<Netplay::Connection> _net;
 	std::unique_ptr<Netplay::GameManagerSimulation> _sim;
 	std::unique_ptr<Netplay::RollbackMachine> _rollback;
-	NetworkCombinedUI *_localUi = nullptr;
+	std::vector<std::unique_ptr<Netplay::DelayInput>> _delays;
+	std::vector<Netplay::RemoteInput *> _remotes;
+	Netplay::LocalInput *_local = nullptr;
 	tgui::Label::Ptr _waitLabel;
 	bool _netEnded = false;
 	bool _netReadySent = false;
@@ -22,7 +31,6 @@ private:
 	void _startRollback();
 	void _endNet();
 	void _leaveMatch();
-
 	void _saveReplay(const std::filesystem::path &dir);
 
 public:
@@ -33,7 +41,7 @@ public:
 	);
 	~NetworkInGame() override;
 	void update() override;
-	void consumeEvent(const sf::Event &event) override;
+	void renderAbove() const override;
 };
 
 

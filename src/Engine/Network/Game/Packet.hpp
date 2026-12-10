@@ -22,6 +22,7 @@ namespace ProtoGame
 		OPCODE_SYNC_TEST,
 		OPCODE_DESYNC_DETECTED,
 		OPCODE_GAME_QUIT,
+		OPCODE_TIME_SYNC,
 		OPCODE_COUNT
 	};
 
@@ -81,6 +82,16 @@ namespace ProtoGame
 		[[nodiscard]] std::string toString() const;
 	};
 
+	//! One clock sample. Losing it is harmless: the next sample replaces it in the average.
+	struct PacketTimeSync {
+		Opcode opcode;
+		uint32_t tick;
+		int64_t diffUs;
+
+		PacketTimeSync(uint32_t tick, int64_t diffUs);
+		[[nodiscard]] std::string toString() const;
+	};
+
 	union Packet {
 		Opcode opcode;
 		PacketGameReady ready;
@@ -89,6 +100,7 @@ namespace ProtoGame
 		PacketSyncTest sync;
 		PacketDesyncDetected desync;
 		PacketGameQuit quit;
+		PacketTimeSync timeSync;
 
 		[[nodiscard]] std::string toString() const;
 	};

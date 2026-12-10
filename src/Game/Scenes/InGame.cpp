@@ -16,13 +16,8 @@
 #include "Resources/Game.hpp"
 #include "UI/BaseUI.hpp"
 #include "UI/CombinedUI.hpp"
-#include "UI/NetworkCombinedUI.hpp"
 #include "Data/SaveState.hpp"
 #include "Debug/Profiler.hpp"
-#include "Network/Game/Connection.hpp"
-#include "Network/Game/GameManagerSimulation.hpp"
-#include "Network/RollbackMachine.hpp"
-#include "Network/Lobby/ClientConnection.hpp"
 
 InGameArguments::~InGameArguments() = default;
 
@@ -229,6 +224,11 @@ void InGame::render() const
 	reloadViews(*game->screen, game->gui, game->screen->getSize(), {0, -20 * guiScale}, guiScale);
 	game->game->updateRender();
 	game->game->render();
+}
+
+void InGame::renderAbove() const
+{
+	game->game->renderAbove();
 	if (this->_tickTimes.empty())
 		return;
 
@@ -251,11 +251,6 @@ void InGame::render() const
 	game->screen->setView(view);
 	game->screen->displayElement(sf::String(details), {0, size.y - 35.f}, size.x, Screen::ALIGN_LEFT);
 	game->screen->setView(old);
-}
-
-void InGame::renderAbove() const
-{
-	game->game->renderAbove();
 }
 
 void InGame::_publishCrashAnchor()

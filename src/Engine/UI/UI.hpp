@@ -257,7 +257,7 @@ protected:
 		unsigned cooldown;
 	};
 
-	CursorAnimation &_getCurrentCursor();
+	std::optional<CursorAnimation> _getCurrentCursor();
 	void _openEndGameDialog(const std::filesystem::path &path);
 
 	void _queueStartBuild(const std::string &id, const std::string &queue);

@@ -251,7 +251,7 @@ void LoadedMap::load(Mod &mod, const std::filesystem::path &path)
 	this->grid.pathFindingGrid.gridSize = this->grid.gridSize;
 	this->grid.pathFindingGrid.grid.resize(this->grid.pathFindingGrid.gridSize.x * this->grid.pathFindingGrid.gridSize.y);
 	for (size_t i = 0; i < this->grid.grid.size(); i++)
-		this->grid.pathFindingGrid.grid[i] = this->grid.grid[i] & 0x3FF;
+		this->grid.pathFindingGrid.grid[i] = this->grid.grid[i] & GRIDMASK_PATHFINDING;
 	this->grid.pathFindingGrid.gridImage.resize(this->grid.pathFindingGrid.gridSize, Color::Transparent);
 	for (unsigned y = 0; y < this->grid.pathFindingGrid.gridSize.y; y++)
 		for (unsigned x = 0; x < this->grid.pathFindingGrid.gridSize.x; x++)
@@ -271,7 +271,7 @@ void LoadedMap::load(Mod &mod, const std::filesystem::path &path)
 		size_t x = i % this->pathFindingGrid.gridSize.x / this->grid.tileSize.x;
 		size_t y = i / this->pathFindingGrid.gridSize.x / this->grid.tileSize.y;
 
-		this->pathFindingGrid.grid[i] = this->grid.grid[x + y * this->grid.gridSize.x] & 0x3FF;
+		this->pathFindingGrid.grid[i] = this->grid.grid[x + y * this->grid.gridSize.x] & GRIDMASK_PATHFINDING;
 	}
 	this->pathFindingGrid.gridImage.resize(this->pathFindingGrid.gridSize, Color::Transparent);
 	for (unsigned y = 0; y < this->pathFindingGrid.gridSize.y; y++)

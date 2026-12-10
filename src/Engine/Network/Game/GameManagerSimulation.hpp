@@ -17,6 +17,7 @@ namespace Netplay {
 		void save(GameManager::GameStateSnapshot &out) override;
 		void load(const GameManager::GameStateSnapshot &snapshot) override;
 		void step(const std::vector<std::vector<ReplayAction>> &inputs) override;
+		bool finished() const override;
 
 	private:
 		GameManager *_manager;

@@ -2,14 +2,20 @@
 // Created by PinkySmile on 30/11/2026.
 //
 
+#include <cstdio>
+#include <ctime>
 #include "Resources/Game.hpp"
 #include "NetworkInGame.hpp"
 #include "Data/Player.hpp"
 #include "Network/RollbackMachine.hpp"
 #include "Network/Game/Connection.hpp"
 #include "Network/Game/GameManagerSimulation.hpp"
+#include "Network/Inputs/DelayInput.hpp"
+#include "Network/Inputs/LocalInput.hpp"
+#include "Network/Inputs/RemoteInput.hpp"
 #include "Network/Lobby/ClientConnection.hpp"
-#include "UI/NetworkCombinedUI.hpp"
+#include "Resources/Assert.hpp"
+#include "UI/RollbackCombinedUI.hpp"
 
 NetworkInGame::NetworkInGame(
 	GameStartParams &params,
@@ -19,15 +25,11 @@ NetworkInGame::NetworkInGame(
 	InGame(params, cb, [humans = params.players.size()](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) {
 		if (playerIndex >= humans)
 			return std::make_shared<CombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex);
-		return std::shared_ptr<CombinedUI>(std::make_shared<NetworkCombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex));
+		return std::shared_ptr<CombinedUI>(std::make_shared<RollbackCombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex));
 	}, true)
 {
 	this->_net = std::move(net);
-
-	auto &players = game->game->getPlayers();
-
-	if (this->_net->localIndex() < players.size())
-		this->_localUi = dynamic_cast<NetworkCombinedUI *>(&players[this->_net->localIndex()].getCombinedUI());
+	assert_exp(this->_net);
 	this->_waitLabel = tgui::Label::create("Waiting for players");
 	this->_waitLabel->setPosition({20, 20});
 	this->_panel->add(this->_waitLabel);
@@ -35,31 +37,17 @@ NetworkInGame::NetworkInGame(
 		this->_netError = why;
 	};
 	this->_net->onDesync = [this](uint32_t tick, uint64_t computed, uint64_t received) {
-		// TODO: Commented because a desync is detected at the start all the time
-		//this->_netError = "Desynced at tick " + std::to_string(tick);
-		if (game)
-			game->logger.error("Desynced at tick " + std::to_string(tick) + " computed " + std::to_string(computed) + " received " + std::to_string(received));
-		//if (this->_rollback)
-		//	this->_rollback->stop();
+		game->logger.error("Desynced at tick " + std::to_string(tick) + " computed " + std::to_string(computed) + " received " + std::to_string(received));
+		if (this->_netError.empty())
+			this->_netError = "Desynced at tick " + std::to_string(tick);
 	};
 }
 
 NetworkInGame::~NetworkInGame()
 {
 	this->_endNet();
-	if (this->_saveReplays)
-		this->saveReplay(game->data / "replays");
-}
-
-void NetworkInGame::consumeEvent(const sf::Event &event)
-{
-	if (this->_localUi) {
-		if (auto key = event.getIf<sf::Event::KeyPressed>()) {
-			if (key->code == sf::Keyboard::Key::Escape)
-				this->_localUi->inject(UI::SurrenderEvent{true});
-		}
-	}
-	InGame::consumeEvent(event);
+	if (this->_rollback)
+		this->_saveReplay(game->data / "replays");
 }
 
 void NetworkInGame::_endNet()
@@ -67,13 +55,17 @@ void NetworkInGame::_endNet()
 	if (this->_netEnded)
 		return;
 	this->_netEnded = true;
+
+	uint32_t tick = 0;
+
+	if (this->_rollback)
+		tick = static_cast<uint32_t>(this->_rollback->simulatedTick());
 	if (!this->_net->aborted())
-		this->_net->quit(this->_rollback ? static_cast<uint32_t>(this->_rollback->simulatedTick()) : 0);
+		this->_net->quit(tick);
 	this->_net->onAbort = nullptr;
 	this->_net->onDesync = nullptr;
-	this->_net->onInputs = nullptr;
-	this->_net->onAck = nullptr;
-	this->_net->onPeerQuit = nullptr;
+	this->_net->onInputReceived = nullptr;
+	this->_net->onTimeSync = nullptr;
 	game->lobby->notifyGameEnd();
 }
 
@@ -102,13 +94,11 @@ void NetworkInGame::_saveReplay(const std::filesystem::path &dir)
 		auto &players = game->game->getPlayers();
 
 		assert_exp(players.size() - 1 == this->_startParams.players.size());
+		assert_exp(this->_rollback);
 		for (size_t i = 0; i < players.size() - 1; i++)
 			crcs.push_back(this->_factionCrcs.at(this->_startParams.players[i].faction));
 		actions = this->_rollback->confirmedLog();
 
-		// getTick() is the step in progress when an exception left update(). Playback enters
-		// every tick up to this one, so the faulting step runs again. A captured signal
-		// stores that same tick on the anchor.
 		auto tick = static_cast<uint32_t>(this->_rollback->simulatedTick());
 
 		if (crashReplayAnchor.crashed)
@@ -150,18 +140,41 @@ void NetworkInGame::_leaveMatch()
 void NetworkInGame::_startRollback()
 {
 	size_t count = this->_startParams.players.size();
+	uint32_t delay = this->_net->delayTicks();
+	float speed = this->_startParams.settings.speed;
+	auto tickUs = static_cast<int64_t>(Netplay::simulationTickMs(speed) * 1000.f);
+	auto &players = game->game->getPlayers();
+	std::vector<Netplay::ITickInput *> inputs;
 
+	assert_exp(tickUs > 0);
+	assert_exp(players.size() > count);
+	this->_delays.clear();
+	this->_remotes.clear();
+	inputs.reserve(count);
+	for (size_t i = 0; i < count; i++) {
+		std::unique_ptr<Netplay::ITickInput> source;
+
+		if (i == this->_net->localIndex()) {
+			auto local = std::make_unique<Netplay::LocalInput>(players[i].getCombinedUI(), *this->_net);
+
+			this->_local = local.get();
+			source = std::move(local);
+		} else {
+			auto remote = std::make_unique<Netplay::RemoteInput>(*this->_net, i);
+
+			this->_remotes.push_back(remote.get());
+			source = std::move(remote);
+		}
+		this->_delays.push_back(std::make_unique<Netplay::DelayInput>(std::move(source), delay));
+		inputs.push_back(this->_delays.back().get());
+	}
 	this->_sim = std::make_unique<Netplay::GameManagerSimulation>(*game->game, count);
-	this->_rollback = std::make_unique<Netplay::RollbackMachine>(*this->_sim, *this->_net, count, this->_net->localIndex(), this->_net->delayTicks());
-	this->_rollback->pollLocal = [this] {
-		if (!this->_localUi)
-			return std::vector<ReplayAction>{};
-		return this->_localUi->drainLocal();
-	};
-	if (this->_waitLabel)
-		this->_waitLabel->setVisible(false);
-	if (game)
-		game->logger.info("Match running, input delay " + std::to_string(this->_net->delayTicks()) + " ticks");
+	this->_rollback = std::make_unique<Netplay::RollbackMachine>(*this->_sim, *this->_net, inputs, this->_net->localIndex(), delay, tickUs);
+	this->_waitLabel->setVisible(false);
+	game->logger.info(
+		"Match running, input delay " + std::to_string(delay) + " ticks, speed " +
+		std::to_string(speed) + " (" + std::to_string(tickUs) + " us/tick)"
+	);
 }
 
 void NetworkInGame::update()
@@ -174,10 +187,8 @@ void NetworkInGame::update()
 		this->_netReadySent = true;
 	}
 	this->_net->update();
-	if (this->_net->aborted()) {
-		this->_netError = "The match was aborted";
-		this->_leaveMatch();
-	}
+	if (this->_net->phase() == Netplay::Phase::Running && !this->_rollback)
+		this->_startRollback();
 	if (!this->_netError.empty() || this->_net->aborted()) {
 		if (this->_netError.empty())
 			this->_netError = "The match was aborted";
@@ -185,64 +196,72 @@ void NetworkInGame::update()
 		return;
 	}
 
-	float sec = this->_clock.restart().asSeconds();
+	auto elapsed = static_cast<int64_t>(this->_clock.restart().asMicroseconds());
 
-	if (sec >= 0.25)
-		sec = 0.25;
-	this->_timer += 50 * sec * this->_startParams.settings.speed;
-
-	auto hold = [this] {
-		if (this->_timer > 1)
-			this->_timer = 1;
-	};
-
+	if (elapsed > 250000)
+		elapsed = 250000;
 	if (game->game->isPaused() || this->_net->phase() != Netplay::Phase::Running) {
-		hold();
 		game->screen->setMouseCursorGrabbed(false);
 		return;
 	}
-	if (!this->_rollback)
-		this->_startRollback();
+	for (Netplay::RemoteInput *remote : this->_remotes)
+		remote->refresh();
 
-	bool captured = false;
+	uint64_t before = game->game->getTick();
+	sf::Clock stepClock;
+	Netplay::RollbackMachine::UpdateStatus status = this->_rollback->update(elapsed);
+	uint64_t after = game->game->getTick();
+	float step = stepClock.getElapsedTime().asSeconds();
 
-	while (this->_timer >= 1) {
-		sf::Clock clock;
-		uint64_t tick = game->game->getTick();
-		Netplay::AdvanceResult result = this->_rollback->advance();
-
-		if (result == Netplay::AdvanceResult::Stalled || result == Netplay::AdvanceResult::Throttled || result == Netplay::AdvanceResult::Stopped) {
-			hold();
-			break;
-		}
-		if (result == Netplay::AdvanceResult::Stepped) {
-			this->_tickTimestamp.push_back(this->_clock2.getElapsedTime().asSeconds());
-			this->_tickTimes.push_back(clock.getElapsedTime().asSeconds());
-			while (this->_tickTimes.size() > 50)
-				this->_tickTimes.pop_front();
-			while (this->_tickTimestamp.back() - this->_tickTimestamp.front() > 1)
-				this->_tickTimestamp.pop_front();
-			if (game->game->getTick() != tick) {
-				this->_captureCrashState();
-				this->_crashStateDirty = false;
-				captured = true;
-			}
-			if (this->_crashAnchorPublished)
-				crashReplayAnchor.tick = static_cast<uint32_t>(game->game->getTick());
-		}
-		if (!this->_netError.empty()) {
-			this->_leaveMatch();
-			return;
-		}
-		if (game->game->finished) {
-			this->_leaveMatch();
-			return;
-		}
-		this->_timer -= 1;
+	for (uint64_t tick = before; tick < after; tick++) {
+		this->_tickTimestamp.push_back(this->_clock2.getElapsedTime().asSeconds());
+		this->_tickTimes.push_back(step);
+		while (this->_tickTimes.size() > 50)
+			this->_tickTimes.pop_front();
+		while (this->_tickTimestamp.size() > 1 && this->_tickTimestamp.back() - this->_tickTimestamp.front() > 1)
+			this->_tickTimestamp.pop_front();
 	}
-	if (!captured && this->_crashStateDirty) {
+	if (after != before) {
+		this->_captureCrashState();
+		this->_crashStateDirty = false;
+		if (this->_crashAnchorPublished)
+			crashReplayAnchor.tick = static_cast<uint32_t>(game->game->getTick());
+	} else if (this->_crashStateDirty) {
 		this->_captureCrashState();
 		this->_crashStateDirty = false;
 	}
+	if (status == Netplay::RollbackMachine::UpdateStatus::GameEnded || game->game->finished) {
+		this->_leaveMatch();
+		return;
+	}
 	game->screen->setMouseCursorGrabbed(!game->paused);
+}
+
+void NetworkInGame::renderAbove() const
+{
+	InGame::renderAbove();
+
+	auto last = this->_rollback->getLastDelayTimes();
+	auto avg = this->_rollback->getLastAvgDelayTimes();
+	char buffer[160];
+	auto old = game->screen->getView();
+	Vector2u size = game->screen->getSize();
+	sf::View view{sf::FloatRect{{0, 0}, size.to<float>()}};
+
+	snprintf(
+		buffer,
+		sizeof(buffer),
+		"Delay %u  rollback %zu/%zu  net %.2f|%.2f ms  avg %.2f|%.2f ms",
+		this->_net->delayTicks(),
+		this->_rollback->getBufferSize(),
+		this->_rollback->getMaxBufferSize(),
+		last.first / 1000.f,
+		last.second / 1000.f,
+		avg.first / 1000.f,
+		avg.second / 1000.f
+	);
+	game->screen->setView(view);
+	game->screen->fillColor();
+	game->screen->displayElement(sf::String(buffer), {0, size.y - 70.f}, size.x, Screen::ALIGN_LEFT);
+	game->screen->setView(old);
 }

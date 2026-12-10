@@ -7,6 +7,7 @@
 
 
 #include <cstdint>
+#include <list>
 #include <map>
 #include <memory>
 #include <optional>
@@ -33,6 +34,12 @@ namespace Netplay
 		std::shared_ptr<ITransport> transport;
 	};
 
+	//! Milliseconds between simulation ticks. The game runs at 50 ticks/second at speed 1.
+	inline float simulationTickMs(float speed)
+	{
+		return speed > 0.f ? 20.f / speed : 20.f;
+	}
+
 	//! One match, every peer symmetric. Packets ride on whatever ITransport each peer was given.
 	class MYDLL_API Connection : public IGameConnection {
 	public:
@@ -47,7 +54,10 @@ namespace Netplay
 		//! A lobby PLAYER_LEFT. Aborts if that id is one of the match peers.
 		void peerLeft(uint8_t lobbyId);
 
-		void sendInputs(uint32_t tick, const std::vector<ReplayAction> &actions) override;
+		void send(const std::vector<ReplayAction> &actions) override;
+		std::list<std::vector<ReplayAction>> receive(size_t playerIndex) override;
+		[[nodiscard]] std::optional<uint32_t> quitIndex(size_t playerIndex) const override;
+		void timeSync(size_t playerIndex, int64_t diffUs, uint32_t tick) override;
 		void reportChecksum(uint32_t tick, uint64_t checksum) override;
 		void quit(uint32_t lastTick) override;
 
@@ -70,8 +80,9 @@ namespace Netplay
 			bool quit = false;
 			uint32_t quitTick = 0;
 			uint32_t ackedByThem = 0;
-			uint32_t receivedThrough = 0;
+			uint32_t nextInput = 1;
 			std::map<uint32_t, std::vector<uint8_t>> incoming;
+			std::list<std::vector<ReplayAction>> inputs;
 			std::map<uint32_t, sf::Clock> sentPings;
 			std::map<uint32_t, uint64_t> pendingChecksums;
 		};
@@ -88,6 +99,8 @@ namespace Netplay
 		void _handleInput(Peer &peer, const char *data, size_t size);
 		void _flushIncoming(Peer &peer);
 		void _sendUnacked(Peer &peer);
+		Peer &_peer(size_t playerIndex);
+		const Peer &_peer(size_t playerIndex) const;
 		void _compareChecksum(uint32_t tick, uint64_t theirs);
 
 		std::vector<Peer> _peers;
@@ -102,6 +115,7 @@ namespace Netplay
 		uint32_t _pingSeq = 1;
 		uint32_t _localWorst = 0;
 		uint32_t _delayTicks = 0;
+		uint32_t _nextLocal = 1;
 		sf::Clock _measureClock;
 		sf::Clock _keepalive;
 		std::vector<std::optional<std::vector<uint8_t>>> _outgoing;

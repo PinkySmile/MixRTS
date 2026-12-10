@@ -3,70 +3,62 @@
 //
 
 #include <algorithm>
-#include <optional>
 #include "RollbackMachine.hpp"
+#include "Resources/Assert.hpp"
 #include "Resources/Game.hpp"
 
 namespace Netplay
 {
-	RollbackMachine::RollbackMachine(IRollbackSimulation &simulation, IGameConnection &connection, size_t playerCount, size_t localIndex, uint32_t delayTicks) :
+	namespace {
+		int64_t clampSetback(int64_t value, int64_t limit)
+		{
+			if (value > limit)
+				return limit;
+			if (value < -limit)
+				return -limit;
+			return value;
+		}
+	}
+
+	RollbackMachine::RollbackMachine(
+		IRollbackSimulation &simulation,
+		IGameConnection &connection,
+		const std::vector<ITickInput *> &inputs,
+		size_t localIndex,
+		uint32_t delay,
+		int64_t tickUs
+	) :
 		_sim(simulation),
 		_net(connection),
-		_playerCount(playerCount),
-		_local(localIndex),
-		_delay(delayTicks),
-		_slots(playerCount),
-		_acked(playerCount, 0)
+		_inputs(inputs),
+		_localIndex(localIndex),
+		_delay(delay),
+		_tickUs(tickUs),
+		_log(inputs.size())
 	{
-		this->_net.onInputs = [this](size_t player, uint32_t tick, std::vector<ReplayAction> actions) {
-			this->_receive(player, tick, std::move(actions));
+		assert_exp(this->_tickUs > 0);
+		assert_exp(this->_localIndex < this->_inputs.size());
+		for (ITickInput *input : this->_inputs)
+			assert_exp(input);
+		this->_net.onInputReceived = [this](size_t player, uint32_t index) {
+			this->_onInputReceived(player, index);
 		};
-		this->_net.onAck = [this](size_t player, uint32_t tick) {
-			if (player < this->_acked.size())
-				this->_acked[player] = std::max(this->_acked[player], tick);
+		this->_net.onTimeSync = [this](size_t player, uint32_t, int64_t diff) {
+			this->_onTimeSync(player, diff);
 		};
-		this->_net.onPeerQuit = [this](size_t player, uint32_t lastTick) {
-			this->_peerQuit(player, lastTick);
-		};
+		for (size_t player = 0; player < this->_inputs.size(); player++) {
+			if (player == this->_localIndex)
+				continue;
+			this->_clocks.emplace(player, PeerClock{});
+			for (uint32_t i = 0; i < this->_delay; i++)
+				this->_net.timeSync(player, 0, i);
+		}
 	}
 
-	bool RollbackMachine::stopped() const
+	RollbackMachine::~RollbackMachine()
 	{
-		return this->_stopped;
-	}
-
-	void RollbackMachine::stop()
-	{
-		this->_stopped = true;
-	}
-
-	uint64_t RollbackMachine::simulatedTick() const
-	{
-		return this->_sim.tick();
-	}
-
-	RollbackMachine::Slot &RollbackMachine::_slot(size_t player, uint32_t tick)
-	{
-		std::vector<Slot> &row = this->_slots[player];
-
-		if (row.size() <= tick)
-			row.resize(tick + 1);
-		return row[tick];
-	}
-
-	bool RollbackMachine::_confirmed(size_t player, uint32_t tick) const
-	{
-		const std::vector<Slot> &row = this->_slots[player];
-
-		return tick < row.size() && row[tick].confirmed;
-	}
-
-	bool RollbackMachine::_allConfirmed(uint32_t tick) const
-	{
-		for (size_t player = 0; player < this->_playerCount; player++)
-			if (!this->_confirmed(player, tick))
-				return false;
-		return true;
+		this->_net.onInputReceived = nullptr;
+		this->_net.onTimeSync = nullptr;
 	}
 
 	bool RollbackMachine::_same(const std::vector<ReplayAction> &left, const std::vector<ReplayAction> &right)
@@ -74,189 +66,386 @@ namespace Netplay
 		return ReplayData::encodeTickActions(left) == ReplayData::encodeTickActions(right);
 	}
 
-	bool RollbackMachine::_stalled() const
+	void RollbackMachine::_push(std::deque<int64_t> &samples, int64_t value)
 	{
-		uint64_t sim = this->_sim.tick();
-
-		if (sim == 0)
-			return false;
-
-		uint32_t oldest = 0;
-
-		for (uint32_t tick = 1; tick <= sim; tick++) {
-			if (!this->_allConfirmed(tick)) {
-				oldest = tick;
-				break;
-			}
-		}
-		if (oldest == 0)
-			return false;
-		return sim + 1 - oldest >= MAX_ROLLBACK;
+		if (samples.size() >= DIFF_TIME_NB_AVG)
+			samples.pop_front();
+		samples.push_back(value);
 	}
 
-	bool RollbackMachine::_throttled() const
+	int64_t RollbackMachine::_average(const std::deque<int64_t> &samples)
 	{
-		bool any = false;
-		uint32_t slowest = UINT32_MAX;
+		if (samples.empty())
+			return 0;
 
-		for (size_t player = 0; player < this->_playerCount; player++) {
-			if (player == this->_local || this->_quit.contains(player))
-				continue;
-			any = true;
-			slowest = std::min(slowest, this->_acked[player]);
-		}
-		return any && this->_sim.tick() > slowest + this->_delay + 2;
+		int64_t sum = 0;
+
+		for (int64_t sample : samples)
+			sum += sample;
+		return sum / static_cast<int64_t>(samples.size());
 	}
 
-	void RollbackMachine::_maybeChecksum(uint32_t tick)
+	void RollbackMachine::_consume(RollbackData &data, size_t player)
 	{
-		if (tick == 0 || tick % CHECKSUM_INTERVAL != 0 || !this->_allConfirmed(tick))
+		ITickInput &input = *this->_inputs[player];
+
+		assert_exp(input.hasInputs());
+		input.update();
+		data.inputs[player].actions = input.getActions();
+		data.inputs[player].predicted = false;
+	}
+
+	void RollbackMachine::_noteConfirmed(RollbackData &data)
+	{
+		if (data.logged)
 			return;
-		if (!this->_reported.insert(tick).second)
-			return;
-
-		GameManager::GameStateSnapshot snapshot;
-
-		this->_sim.save(snapshot);
-		this->_net.reportChecksum(tick, snapshot.checksum);
+		for (const InputData &input : data.inputs)
+			if (input.predicted)
+				return;
+		data.logged = true;
+		assert_exp(data.tick <= UINT32_MAX);
+		for (size_t player = 0; player < data.inputs.size(); player++)
+			for (const ReplayAction &action : data.inputs[player].actions)
+				this->_log[player].push_back(RecordedAction{static_cast<uint32_t>(data.tick), action});
+		if (data.tick % CHECKSUM_INTERVAL == 0)
+			this->_net.reportChecksum(static_cast<uint32_t>(data.tick), data.checksum);
 	}
 
-	void RollbackMachine::_step(uint32_t tick)
+	bool RollbackMachine::_apply(RollbackData &data)
 	{
-		Snap snap;
+		std::vector<std::vector<ReplayAction>> inputs;
 
-		snap.tick = tick;
-		this->_sim.save(snap.state);
-		this->_snaps.push_back(std::move(snap));
-		while (this->_snaps.size() > MAX_ROLLBACK)
-			this->_snaps.pop_front();
-
-		std::vector<std::vector<ReplayAction>> inputs(this->_playerCount);
-
-		for (size_t player = 0; player < this->_playerCount; player++) {
-			Slot &slot = this->_slot(player, tick);
-
-			if (!slot.present) {
-				bool left = this->_quit.contains(player) && tick > this->_quit.at(player);
-
-				slot.present = true;
-				slot.confirmed = player == this->_local || left;
-				slot.predicted = !slot.confirmed;
-			}
-			inputs[player] = slot.actions;
-		}
+		inputs.reserve(data.inputs.size());
+		for (const InputData &input : data.inputs)
+			inputs.push_back(input.actions);
 		this->_sim.step(inputs);
-		this->_maybeChecksum(tick);
+
+		GameManager::GameStateSnapshot after;
+
+		this->_sim.save(after);
+		data.tick = after.tick;
+		data.checksum = after.checksum;
+		this->_noteConfirmed(data);
+		return !this->_sim.finished();
 	}
 
-	void RollbackMachine::_rollbackFrom(uint32_t tick)
+	bool RollbackMachine::_blocked() const
 	{
-		uint32_t target = static_cast<uint32_t>(this->_sim.tick());
-		std::optional<GameManager::GameStateSnapshot> state;
+		if (this->_savedData.size() < MAX_ROLLBACK)
+			return false;
 
-		for (const Snap &snap : this->_snaps)
-			if (snap.tick == tick)
-				state = snap.state;
-		if (!state) {
-			if (game)
-				game->logger.error("Rollback snapshot for tick " + std::to_string(tick) + " is gone");
-			this->_stopped = true;
-			return;
+		const RollbackData &front = this->_savedData.front();
+
+		for (size_t player = 0; player < front.inputs.size(); player++)
+			if (front.inputs[player].predicted && !this->_inputs[player]->hasInputs())
+				return true;
+		return false;
+	}
+
+	bool RollbackMachine::_checkPredictedInputs()
+	{
+		if (this->_savedData.empty())
+			return true;
+
+		auto it = this->_savedData.begin();
+
+		while (true) {
+			bool different = false;
+			bool waiting = false;
+
+			for (size_t player = 0; player < it->inputs.size(); player++) {
+				if (!it->inputs[player].predicted)
+					continue;
+				// Each player's orders are their own queue. A player still waiting must keep this
+				// frame predicted, and the walk stops here so a later frame cannot take that order.
+				if (!this->_inputs[player]->hasInputs()) {
+					waiting = true;
+					continue;
+				}
+
+				std::vector<ReplayAction> previous = it->inputs[player].actions;
+
+				this->_consume(*it, player);
+				if (!this->_same(previous, it->inputs[player].actions))
+					different = true;
+			}
+			if (different)
+				break;
+			if (waiting)
+				return true;
+			++it;
+			if (it == this->_savedData.end())
+				return true;
+		}
+
+		this->_sim.load(it->state);
+
+		bool save = false;
+		size_t rolled = 0;
+
+		while (it != this->_savedData.end()) {
+			for (size_t player = 0; player < it->inputs.size(); player++)
+				if (it->inputs[player].predicted && this->_inputs[player]->hasInputs())
+					this->_consume(*it, player);
+			if (save)
+				this->_sim.save(it->state);
+			if (!this->_apply(*it))
+				return false;
+			save = true;
+			rolled++;
+			++it;
 		}
 		if (game)
-			game->logger.info("Rollback to tick " + std::to_string(tick));
-		for (auto it = this->_reported.begin(); it != this->_reported.end(); ) {
-			if (*it >= tick)
-				it = this->_reported.erase(it);
-			else
-				++it;
+			game->logger.info("Rolled back " + std::to_string(rolled) + " ticks");
+		return true;
+	}
+
+	void RollbackMachine::_popConfirmed()
+	{
+		while (this->_savedData.size() > 1) {
+			bool predicted = false;
+
+			for (const InputData &input : this->_savedData.front().inputs)
+				predicted |= input.predicted;
+			if (predicted)
+				break;
+			this->_savedData.pop_front();
 		}
-		this->_sim.load(*state);
-		while (!this->_snaps.empty() && this->_snaps.back().tick >= tick)
-			this->_snaps.pop_back();
-		for (uint32_t cursor = tick; cursor <= target; cursor++)
-			this->_step(cursor);
 	}
 
-	void RollbackMachine::_receive(size_t player, uint32_t tick, std::vector<ReplayAction> actions)
+	void RollbackMachine::_onInputReceived(size_t player, uint32_t index)
 	{
-		if (this->_stopped || player >= this->_playerCount || player == this->_local || tick == 0)
+		if (player == this->_localIndex)
 			return;
 
-		Slot &slot = this->_slot(player, tick);
-		bool stepped = this->_sim.tick() >= tick;
-		bool same = slot.present && _same(slot.actions, actions);
+		uint64_t target = static_cast<uint64_t>(index) + this->_delay;
+		PeerClock &clock = this->_clocks[player];
 
-		slot.actions = std::move(actions);
-		slot.present = true;
-		slot.confirmed = true;
-		slot.predicted = false;
-		if (stepped && !same)
-			this->_rollbackFrom(tick);
-	}
-
-	void RollbackMachine::_peerQuit(size_t player, uint32_t lastTick)
-	{
-		if (player >= this->_playerCount)
-			return;
-		this->_quit[player] = lastTick;
-		for (uint32_t tick = lastTick + 1; tick <= this->_sim.tick(); tick++) {
-			Slot &slot = this->_slot(player, tick);
-
-			if (slot.confirmed)
+		for (RollbackData &data : this->_savedData) {
+			if (data.tick != target)
 				continue;
-			slot.actions.clear();
-			slot.present = true;
-			slot.confirmed = true;
-			slot.predicted = false;
+
+			int64_t us = data.clock.getElapsedTime().asMicroseconds();
+
+			this->_push(clock.mine, us);
+			this->_net.timeSync(player, us, static_cast<uint32_t>(target));
+			return;
+		}
+		clock.early.emplace_back();
+	}
+
+	void RollbackMachine::_onTimeSync(size_t player, int64_t diffUs)
+	{
+		if (player == this->_localIndex)
+			return;
+		this->_push(this->_clocks[player].theirs, diffUs);
+	}
+
+	void RollbackMachine::_emitEarly(uint64_t tick)
+	{
+		if (tick <= this->_delay)
+			return;
+		for (auto &[player, clock] : this->_clocks) {
+			if (clock.early.empty())
+				continue;
+
+			int64_t us = clock.early.front().getElapsedTime().asMicroseconds();
+
+			clock.early.pop_front();
+			this->_push(clock.mine, -us);
+			this->_net.timeSync(player, -us, static_cast<uint32_t>(tick));
 		}
 	}
 
-	AdvanceResult RollbackMachine::advance()
+	int64_t RollbackMachine::_adjustment() const
 	{
-		if (this->_stopped)
-			return AdvanceResult::Stopped;
-		// A stall or a throttle skips the slot entirely, so the input delay does not consume inputs that never run.
-		if (this->_stalled())
-			return AdvanceResult::Stalled;
-		if (this->_throttled())
-			return AdvanceResult::Throttled;
+		int64_t limit = this->_tickUs / 16;
+		int64_t best = 0;
+		bool any = false;
 
-		this->_collected++;
+		if (limit < 1)
+			limit = 1;
+		for (const auto &[player, clock] : this->_clocks) {
+			(void)player;
+			if (clock.mine.empty() && clock.theirs.empty())
+				continue;
 
-		std::vector<ReplayAction> actions = this->pollLocal ? this->pollLocal() : std::vector<ReplayAction>{};
-		Slot &local = this->_slot(this->_local, this->_collected);
+			int64_t adj = clampSetback((this->_average(clock.theirs) - this->_average(clock.mine)) / 4, limit);
 
-		local.actions = std::move(actions);
-		local.present = true;
-		local.confirmed = true;
-		local.predicted = false;
-		this->_net.sendInputs(this->_collected, local.actions);
-		if (this->_collected <= this->_delay)
-			return AdvanceResult::Warmup;
-		this->_step(this->_collected - this->_delay);
-		if (this->_stopped)
-			return AdvanceResult::Stopped;
-		return AdvanceResult::Stepped;
+			if (!any || adj < best)
+				best = adj;
+			any = true;
+		}
+		return any ? best : 0;
+	}
+
+	const RollbackMachine::PeerClock *RollbackMachine::_trackedPeer() const
+	{
+		const PeerClock *tracked = nullptr;
+		int64_t worst = 0;
+
+		for (const auto &[player, clock] : this->_clocks) {
+			(void)player;
+
+			int64_t delta = this->_average(clock.theirs) - this->_average(clock.mine);
+
+			if (delta < 0)
+				delta = -delta;
+			if (!tracked || delta >= worst) {
+				tracked = &clock;
+				worst = delta;
+			}
+		}
+		return tracked;
+	}
+
+	RollbackMachine::UpdateStatus RollbackMachine::update(int64_t elapsedUs)
+	{
+		for (ITickInput *input : this->_inputs)
+			input->topUp();
+		if (this->_blocked())
+			return UpdateStatus::NoInputs;
+		this->_frameTimer += elapsedUs;
+		this->_frameTimer += this->_adjustment();
+
+		bool stepped = false;
+
+		while (this->_frameTimer >= this->_tickUs) {
+			if (this->_blocked())
+				return UpdateStatus::Ok;
+			if (!this->_checkPredictedInputs())
+				return UpdateStatus::GameEnded;
+			if (stepped) {
+				for (ITickInput *input : this->_inputs)
+					input->topUp();
+				if (this->_blocked())
+					return UpdateStatus::Ok;
+			}
+
+			uint64_t next = this->_sim.tick() + 1;
+
+			this->_emitEarly(next);
+
+			RollbackData data;
+
+			data.clock.restart();
+			data.inputs.resize(this->_inputs.size());
+			for (size_t player = 0; player < this->_inputs.size(); player++) {
+				if (this->_inputs[player]->hasInputs())
+					this->_consume(data, player);
+				else
+					data.inputs[player].predicted = true;
+			}
+			this->_sim.save(data.state);
+			if (!this->_apply(data)) {
+				this->_savedData.push_back(std::move(data));
+				return UpdateStatus::GameEnded;
+			}
+			this->_savedData.push_back(std::move(data));
+			this->_popConfirmed();
+			this->_frameTimer -= this->_tickUs;
+			stepped = true;
+		}
+		return stepped ? UpdateStatus::Ok : UpdateStatus::NoInputs;
+	}
+
+	RollbackMachine::UpdateStatus RollbackMachine::syncTestUpdate()
+	{
+		for (ITickInput *input : this->_inputs)
+			input->topUp();
+
+		GameManager::GameStateSnapshot before;
+
+		this->_sim.save(before);
+
+		std::vector<std::vector<ReplayAction>> inputs;
+
+		for (ITickInput *input : this->_inputs) {
+			assert_exp(input->hasInputs());
+			input->update();
+			inputs.push_back(input->getActions());
+		}
+		this->_sim.step(inputs);
+
+		GameManager::GameStateSnapshot after;
+
+		this->_sim.save(after);
+		this->_sim.load(before);
+		this->_sim.step(inputs);
+
+		GameManager::GameStateSnapshot again;
+
+		this->_sim.save(again);
+		if (after.checksum != again.checksum || after.data.size() != again.data.size()) {
+			size_t compared = std::min(after.data.size(), again.data.size());
+			int shown = 0;
+
+			game->logger.error(
+				"syncTest tick " + std::to_string(after.tick) +
+				" checksum " + std::to_string(after.checksum) + " then " + std::to_string(again.checksum) +
+				" size " + std::to_string(after.data.size()) + " then " + std::to_string(again.data.size())
+			);
+			for (size_t i = 0; i < compared && shown < 16; i++) {
+				if (after.data[i] == again.data[i])
+					continue;
+				game->logger.error(
+					"syncTest byte " + std::to_string(i) +
+					" " + std::to_string(static_cast<unsigned>(after.data[i])) +
+					" then " + std::to_string(static_cast<unsigned>(again.data[i]))
+				);
+				shown++;
+			}
+			assert_msg(false, "syncTest diverged at tick " + std::to_string(after.tick));
+		}
+		return this->_sim.finished() ? UpdateStatus::GameEnded : UpdateStatus::Ok;
+	}
+
+	uint64_t RollbackMachine::simulatedTick() const
+	{
+		return this->_sim.tick();
 	}
 
 	std::vector<std::vector<RecordedAction>> RollbackMachine::confirmedLog() const
 	{
-		std::vector<std::vector<RecordedAction>> log(this->_playerCount);
-		uint64_t last = this->_sim.tick();
+		return this->_log;
+	}
 
-		for (size_t player = 0; player < this->_playerCount; player++) {
-			const std::vector<Slot> &row = this->_slots[player];
+	std::pair<int64_t, int64_t> RollbackMachine::getLastDelayTimes() const
+	{
+		const PeerClock *clock = this->_trackedPeer();
 
-			for (uint32_t tick = 1; tick <= last && tick < row.size(); tick++) {
-				const Slot &slot = row[tick];
+		if (!clock)
+			return {0, 0};
+		return {
+			clock->mine.empty() ? 0 : clock->mine.back(),
+			clock->theirs.empty() ? 0 : clock->theirs.back()
+		};
+	}
 
-				if (!slot.confirmed)
-					continue;
-				for (const ReplayAction &action : slot.actions)
-					log[player].push_back(RecordedAction{tick, action});
-			}
-		}
-		return log;
+	std::pair<int64_t, int64_t> RollbackMachine::getLastAvgDelayTimes() const
+	{
+		const PeerClock *clock = this->_trackedPeer();
+
+		if (!clock)
+			return {0, 0};
+		return {this->_average(clock->mine), this->_average(clock->theirs)};
+	}
+
+	size_t RollbackMachine::getBufferSize() const
+	{
+		size_t predicted = 0;
+
+		for (const RollbackData &data : this->_savedData)
+			for (const InputData &input : data.inputs)
+				if (input.predicted) {
+					predicted++;
+					break;
+				}
+		return predicted;
+	}
+
+	size_t RollbackMachine::getMaxBufferSize() const
+	{
+		return MAX_ROLLBACK;
 	}
 }

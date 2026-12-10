@@ -3,6 +3,7 @@
 //
 
 #include <chrono>
+#include <optional>
 #include <thread>
 #include <vector>
 #include <gtest/gtest.h>
@@ -126,21 +127,34 @@ TEST_F(GameNetTest, HandshakeAgreesOnDelayAndAcksInputs)
 	EXPECT_LE(aliceGame.delayTicks(), static_cast<uint32_t>(Netplay::MAX_INPUT_DELAY));
 
 	std::optional<std::vector<ReplayAction>> received;
-	uint32_t acked = 0;
+	bool gotInput = false;
 
-	bobGame.onInputs = [&](size_t player, uint32_t tick, std::vector<ReplayAction> actions) {
+	bobGame.onInputReceived = [&](size_t player, uint32_t index) {
 		EXPECT_EQ(player, 0u);
-		EXPECT_EQ(tick, 1u);
-		received = std::move(actions);
+		EXPECT_EQ(index, 1u);
+		gotInput = true;
 	};
-	aliceGame.onAck = [&](size_t player, uint32_t tick) {
-		EXPECT_EQ(player, 1u);
-		acked = tick;
-	};
-	aliceGame.sendInputs(1, {UI::SurrenderEvent{false}});
-	ASSERT_TRUE(pump(server, clients, nets, [&] { return received.has_value(); }));
+	aliceGame.send({UI::SurrenderEvent{false}});
+	ASSERT_TRUE(pump(server, clients, nets, [&] { return gotInput; }));
+	received = [&]() -> std::optional<std::vector<ReplayAction>> {
+		auto actions = bobGame.receive(0);
+
+		if (actions.empty())
+			return {};
+		return actions.front();
+	}();
+	ASSERT_TRUE(received.has_value());
 	ASSERT_EQ(received->size(), 1u);
 	EXPECT_TRUE(std::holds_alternative<UI::SurrenderEvent>(received->front()));
-	bobGame.sendInputs(1, {});
-	ASSERT_TRUE(pump(server, clients, nets, [&] { return acked >= 1; }));
+
+	bool synced = false;
+
+	bobGame.onTimeSync = [&](size_t player, uint32_t tick, int64_t diff) {
+		EXPECT_EQ(player, 0u);
+		EXPECT_EQ(tick, 7u);
+		EXPECT_EQ(diff, -1234);
+		synced = true;
+	};
+	aliceGame.timeSync(1, -1234, 7);
+	ASSERT_TRUE(pump(server, clients, nets, [&] { return synced; }));
 }
