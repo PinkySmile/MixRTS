@@ -569,16 +569,18 @@ void Player::update()
 	}
 	if (this->state.producedPower < this->state.consumedPower)
 		this->playEVA(UI::EVA_LOW_POWER, EXPIRE_POWER, PRIORITY_POWER, COOLDOWN_POWER);
+	// OPTIMIZE: Compute lost when an object gets added/removed instead
 	this->_lost = !std::ranges::any_of(this->state.myObjects, [](const GameObject *object) {
 		return object->countsForGame();
 	});
 
-	if (
-		this->parent.getSettings().shortGame && !this->_lost && (
-			!std::ranges::any_of(this->state.myObjects, [](const GameObject *obj) { return obj->countsForShortGame(); }) ||
-			this->_surrendered
-		)
-	)
+	if (this->_lost)
+		return;
+
+	if (this->_surrendered || (
+		this->parent.getSettings().shortGame &&
+		!std::ranges::any_of(this->state.myObjects, [](const GameObject *obj) { return obj->countsForShortGame(); })
+	))
 		for (GameObject *obj : this->state.myObjects)
 			if (!obj->isDead() && obj->countsForGame())
 				obj->damage(obj->getHealth(), DMGTYPE_GENERIC);
