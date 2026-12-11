@@ -34,6 +34,8 @@ namespace ProtoLobby
 		OPCODE_GAME_START,
 		OPCODE_GAME_END,
 		OPCODE_FORWARD,
+		OPCODE_CANDIDATES,
+		OPCODE_PEER_CANDIDATES,
 		OPCODE_COUNT
 	};
 
@@ -161,10 +163,9 @@ namespace ProtoLobby
 
 	public:
 		uint32_t magic;
-		char ip[16];
 		uint16_t port;
 
-		PacketUDPOpen(uint32_t magic, const char *ip, uint16_t port);
+		PacketUDPOpen(uint32_t magic, uint16_t port);
 		[[nodiscard]] std::string toString() const;
 	};
 
@@ -261,6 +262,44 @@ namespace ProtoLobby
 		[[nodiscard]] std::string toString() const;
 	};
 
+	//! Addresses this client can be reached on, besides the public IPv4 the server observes.
+	struct PacketCandidates {
+	private:
+		Opcode opcode;
+
+	public:
+		uint8_t v4[4];
+		uint16_t v4Port;
+		uint8_t v6[16];
+		uint16_t v6Port;
+
+		PacketCandidates(const uint8_t v4[4], uint16_t v4Port, const uint8_t v6[16], uint16_t v6Port);
+		[[nodiscard]] std::string toString() const;
+	};
+
+	struct PackedEndpoint {
+		uint8_t family;
+		uint8_t ip[16];
+		uint16_t port;
+	};
+
+	//! One pair's shared magic and the other player's reachable addresses.
+	struct PacketPeerCandidates {
+	private:
+		Opcode opcode;
+
+		PacketPeerCandidates(uint8_t player, uint32_t magic, uint8_t count);
+	public:
+		uint8_t player;
+		uint32_t magic;
+		uint8_t count;
+		PackedEndpoint endpoints[];
+
+		static std::vector<char> create(uint8_t player, uint32_t magic, const std::vector<PackedEndpoint> &endpoints);
+		[[nodiscard]] bool validSize(size_t size) const;
+		[[nodiscard]] std::string toString() const;
+	};
+
 	struct PacketForward {
 	private:
 		Opcode opcode;
@@ -290,6 +329,8 @@ namespace ProtoLobby
 		PacketGameStart gameStart;
 		PacketGameEnd gameEnd;
 		PacketForward forward;
+		PacketCandidates candidates;
+		PacketPeerCandidates peerCandidates;
 
 		[[nodiscard]] std::string toString() const;
 	};

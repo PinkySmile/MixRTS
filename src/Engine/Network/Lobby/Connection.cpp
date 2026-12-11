@@ -130,7 +130,7 @@ namespace Lobby {
 		remote.timeSinceLastPacket.restart();
 		if (!ProtoLobby::hasValidSize(packet, size))
 			return this->_send<ProtoCommon::PacketError>(remote, ProtoCommon::ERROR_SIZE_MISMATCH, packet.opcode, size);
-		game->logger.verbose("[LOBBY][<" + std::to_string(remote.id) + "] " + packet.toString());
+		game->logger.debug("[LOBBY][<" + std::to_string(remote.id) + "] " + packet.toString());
 		switch (static_cast<int>(packet.opcode)) {
 		case ProtoCommon::OPCODE_PING:
 			return this->_handlePacket(remote, packet.common.ping, size);

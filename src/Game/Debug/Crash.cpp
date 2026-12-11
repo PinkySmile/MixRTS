@@ -115,7 +115,7 @@ void handleCrash(Stacktrace st, const std::exception &e)
 	sf::Sprite *sprite = nullptr;
 
 	guiScale = 1;
-	if (game) {
+	if (game && game->screen) {
 		std::stringstream ss;
 
 		st.print(ss, false);

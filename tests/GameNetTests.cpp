@@ -3,7 +3,10 @@
 //
 
 #include <chrono>
+#include <cstring>
+#include <deque>
 #include <optional>
+#include <random>
 #include <thread>
 #include <vector>
 #include <gtest/gtest.h>
@@ -65,9 +68,12 @@ TEST_F(GameNetTest, ForwardReachesThePeerWithTheSenderId)
 	const char payload[] = "hello";
 
 	toBob->send(payload, sizeof(payload) - 1);
-	ASSERT_TRUE(pump(server, clients, {}, [&] { return !toAlice->queue.empty(); }));
-	ASSERT_EQ(toAlice->queue.front().size(), sizeof(payload) - 1);
-	EXPECT_EQ(std::string(toAlice->queue.front().begin(), toAlice->queue.front().end()), "hello");
+	ASSERT_TRUE(pump(server, clients, {}, [&] {
+		for (const std::vector<char> &item : toAlice->queue)
+			if (std::string(item.begin(), item.end()) == "hello")
+				return true;
+		return false;
+	}));
 }
 
 TEST_F(GameNetTest, ForwardToAnUnknownPlayerIsRejected)
@@ -111,8 +117,8 @@ TEST_F(GameNetTest, HandshakeAgreesOnDelayAndAcksInputs)
 	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice"));
 	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob"));
 
-	auto toBob = alice.openForward(bob.myId());
-	auto toAlice = bob.openForward(alice.myId());
+	auto toBob = alice.openPeerLink(bob.myId());
+	auto toAlice = bob.openPeerLink(alice.myId());
 	Netplay::Connection aliceGame({Netplay::PeerEndpoint{bob.myId(), 1, toBob}}, 0, 1.f);
 	Netplay::Connection bobGame({Netplay::PeerEndpoint{alice.myId(), 0, toAlice}}, 1, 1.f);
 	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame};
@@ -157,4 +163,75 @@ TEST_F(GameNetTest, HandshakeAgreesOnDelayAndAcksInputs)
 	};
 	aliceGame.timeSync(1, -1234, 7);
 	ASSERT_TRUE(pump(server, clients, nets, [&] { return synced; }));
+}
+
+namespace {
+	class LossyPipe : public ITransport {
+	public:
+		LossyPipe *other = nullptr;
+		std::deque<std::vector<char>> inbox;
+		std::mt19937 rng{11};
+
+		size_t send(const void *packet, size_t size) override
+		{
+			if (!this->other)
+				return 0;
+			if (this->rng() % 100 < 30)
+				return size;
+			this->other->inbox.emplace_back(static_cast<const char *>(packet), static_cast<const char *>(packet) + size);
+			if (this->other->inbox.size() >= 2 && this->rng() % 2 == 0)
+				std::swap(this->other->inbox.back(), this->other->inbox[this->other->inbox.size() - 2]);
+			return size;
+		}
+
+		size_t receive(void *packet, size_t size) override
+		{
+			if (this->inbox.empty())
+				return 0;
+
+			const std::vector<char> &front = this->inbox.front();
+
+			if (front.size() > size)
+				return 0;
+			std::memcpy(packet, front.data(), front.size());
+
+			size_t received = front.size();
+
+			this->inbox.pop_front();
+			return received;
+		}
+	};
+}
+
+TEST_F(GameNetTest, LossyPipeStillAgreesAndDeliversQuit)
+{
+	auto aliceToBob = std::make_shared<LossyPipe>();
+	auto bobToAlice = std::make_shared<LossyPipe>();
+
+	aliceToBob->other = bobToAlice.get();
+	bobToAlice->other = aliceToBob.get();
+
+	Netplay::Connection aliceGame({Netplay::PeerEndpoint{2, 1, aliceToBob}}, 0, 1.f);
+	Netplay::Connection bobGame({Netplay::PeerEndpoint{1, 0, bobToAlice}}, 1, 1.f);
+	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame};
+	::Lobby::ServerConnection server;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	aliceGame.notifyLoaded();
+	bobGame.notifyLoaded();
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.phase() == Netplay::Phase::Running && bobGame.phase() == Netplay::Phase::Running;
+	}, std::chrono::seconds(8)));
+
+	bool gotInput = false;
+
+	bobGame.onInputReceived = [&](size_t, uint32_t) { gotInput = true; };
+	aliceGame.send({UI::SurrenderEvent{false}});
+	ASSERT_TRUE(pump(server, clients, nets, [&] { return gotInput; }, std::chrono::seconds(8)));
+
+	aliceGame.quit(4);
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return bobGame.quitIndex(0).has_value() && aliceGame.lingerDone();
+	}, std::chrono::seconds(8)));
+	EXPECT_EQ(*bobGame.quitIndex(0), 4u);
 }

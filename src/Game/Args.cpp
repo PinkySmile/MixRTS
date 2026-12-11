@@ -59,6 +59,7 @@ bool Args::parse(int argc, char **argv)
 		{"map", 'm'},
 		{"locale", 'l'},
 		{"dedicated", -3},
+		{"dedicated-udp", -6},
 		{"lobby-connect", -4},
 		{"lobby-autostart", -5}
 	};
@@ -132,6 +133,26 @@ bool Args::parse(int argc, char **argv)
 				this->lobbyServer = static_cast<unsigned short>(port);
 			} catch (...) {
 				fprintf(stderr, "Invalid number sent to --dedicated\n");
+				return false;
+			}
+			return true;
+		}},
+		{-6, [&argc, &argv, this](int &i) {
+			i++;
+			if (i == argc) {
+				fprintf(stderr, "Required param to --dedicated-udp\n");
+				return false;
+			}
+			try {
+				unsigned long port = std::stoul(argv[i]);
+
+				if (port == 0 || port > 65535) {
+					fprintf(stderr, "Invalid port sent to --dedicated-udp\n");
+					return false;
+				}
+				this->lobbyUdp = static_cast<unsigned short>(port);
+			} catch (...) {
+				fprintf(stderr, "Invalid number sent to --dedicated-udp\n");
 				return false;
 			}
 			return true;

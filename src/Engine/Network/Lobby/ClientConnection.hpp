@@ -14,9 +14,12 @@
 #include <string>
 #include <vector>
 #include <SFML/Network/IpAddress.hpp>
+#include <SFML/System/Clock.hpp>
 #include "Assets.hpp"
 #include "Connection.hpp"
 #include "Network/Transport/ForwardTransport.hpp"
+#include "Network/Transport/PeerLink.hpp"
+#include "Network/Transport/UdpHub.hpp"
 #include "Resources/MSVCMacros.hpp"
 #include "Utils.hpp"
 
@@ -26,12 +29,6 @@ namespace Lobby {
 		std::string name;
 		PlayerArg arg;
 		bool admin = false;
-	};
-
-	struct UdpAnnouncement {
-		uint32_t magic = 0;
-		char ip[16] = {};
-		uint16_t port = 0;
 	};
 
 	class MYDLL_API ClientConnection : public Connection {
@@ -44,6 +41,7 @@ namespace Lobby {
 		std::function<void (const GameStartParams &, bool spectator)> onGameStart;
 
 		void connect(sf::IpAddress address, unsigned short port, const std::string &name, const HSLColor &color);
+		void update() override;
 		//! Replaces the checksums advertised in JOIN_REQUEST. Used when the local assets are not the ones to announce.
 		void setAdvertisedChecksums(std::unordered_map<std::string, uint32_t> factions, std::unordered_map<std::string, uint32_t> maps);
 
@@ -57,6 +55,8 @@ namespace Lobby {
 		[[nodiscard]] const std::vector<uint8_t> &playerOrder() const;
 		//! Game packets sent on the returned transport are forwarded to `peerId`. Payloads the server relays back from that peer are queued on it.
 		std::shared_ptr<ForwardTransport> openForward(uint8_t peerId);
+		//! The link is created as soon as the peer is known, so probing starts before the match.
+		std::shared_ptr<Netplay::PeerLink> openPeerLink(uint8_t peerId);
 
 		[[nodiscard]] bool hasJoined() const;
 		[[nodiscard]] bool isAdmin() const;
@@ -65,9 +65,19 @@ namespace Lobby {
 		[[nodiscard]] const std::map<uint8_t, LobbyPlayer> &players() const;
 		[[nodiscard]] GameStartArgs lobby() const;
 		[[nodiscard]] const std::optional<GameStartParams> &startedGame() const;
-		[[nodiscard]] const std::vector<UdpAnnouncement> &udpAnnouncements() const;
+		[[nodiscard]] bool hasIpv6() const;
 
 	protected:
+		void _handlePacket(Remote &remote, ProtoCommon::PacketOlleh &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketJoinAccept &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketUDPOpen &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketPeerCandidates &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketPlayerJoin &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketPlayerUpdate &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketPlayerLeft &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketSettingChange &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketForward &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketGameStart &packet, size_t size);
 		void _handlePacket(Remote &remote, ProtoLobby::Packet &packet, size_t size) override;
 
 	private:
@@ -83,8 +93,25 @@ namespace Lobby {
 		std::map<uint8_t, LobbyPlayer> _players;
 		std::vector<uint8_t> _order;
 		std::optional<GameStartParams> _startedGame;
-		std::vector<UdpAnnouncement> _udpAnnouncements;
 		std::map<uint8_t, std::shared_ptr<ForwardTransport>> _forwards;
+		std::map<uint8_t, std::shared_ptr<Netplay::PeerLink>> _links;
+		std::map<uint32_t, uint8_t> _linkMagic;
+		Netplay::UdpHub _hub;
+		sf::IpAddress _host = sf::IpAddress::Any;
+		uint32_t _sessionMagic = 0;
+		unsigned short _serverUdp = 0;
+		bool _udpOpen = false;
+		bool _serverPunched = false;
+		int _hellos = 0;
+		sf::Clock _helloClock;
+		sf::Clock _helloStart;
+
+		std::shared_ptr<Netplay::PeerLink> _ensureLink(uint8_t peerId);
+		void _bindHub();
+		void _sendCandidates();
+		void _punchServer();
+		void _attachRelay();
+		void _onDatagram(const sf::IpAddress &from, unsigned short port, const char *data, size_t size);
 
 		Remote &_remote();
 		void _unexpected(Remote &remote, uint8_t opcode, size_t size);

@@ -186,7 +186,6 @@ void NetworkInGame::update()
 		this->_net->notifyLoaded();
 		this->_netReadySent = true;
 	}
-	this->_net->update();
 	if (this->_net->phase() == Netplay::Phase::Running && !this->_rollback)
 		this->_startRollback();
 	if (!this->_netError.empty() || this->_net->aborted()) {
@@ -241,27 +240,45 @@ void NetworkInGame::renderAbove() const
 {
 	InGame::renderAbove();
 
-	auto last = this->_rollback->getLastDelayTimes();
-	auto avg = this->_rollback->getLastAvgDelayTimes();
 	char buffer[160];
 	auto old = game->screen->getView();
 	Vector2u size = game->screen->getSize();
 	sf::View view{sf::FloatRect{{0, 0}, size.to<float>()}};
 
-	snprintf(
-		buffer,
-		sizeof(buffer),
-		"Delay %u  rollback %zu/%zu  net %.2f|%.2f ms  avg %.2f|%.2f ms",
-		this->_net->delayTicks(),
-		this->_rollback->getBufferSize(),
-		this->_rollback->getMaxBufferSize(),
-		last.first / 1000.f,
-		last.second / 1000.f,
-		avg.first / 1000.f,
-		avg.second / 1000.f
-	);
 	game->screen->setView(view);
-	game->screen->fillColor();
-	game->screen->displayElement(sf::String(buffer), {0, size.y - 70.f}, size.x, Screen::ALIGN_LEFT);
+	if (this->_rollback) {
+		auto last = this->_rollback->getLastDelayTimes();
+		auto avg = this->_rollback->getLastAvgDelayTimes();
+
+		snprintf(
+			buffer,
+			sizeof(buffer),
+			"Delay %u  rollback %zu/%zu  net %.2f|%.2f ms  avg %.2f|%.2f ms",
+			this->_net->delayTicks(),
+			this->_rollback->getBufferSize(),
+			this->_rollback->getMaxBufferSize(),
+			last.first / 1000.f,
+			last.second / 1000.f,
+			avg.first / 1000.f,
+			avg.second / 1000.f
+		);
+		game->screen->fillColor();
+		game->screen->displayElement(sf::String(buffer), {0, size.y - 70.f}, size.x, Screen::ALIGN_LEFT);
+	}
+
+	/*
+	TODO: Move this as an indicator in the lobby menu in the title screen,
+	      along with a ping indicator to each peer.
+	float line = size.y - 88.f;
+
+	for (const Netplay::Connection::LinkStatus &link : this->_net->linkStatus()) {
+		if (link.rttMs < 0.f)
+			snprintf(buffer, sizeof(buffer), "p%zu %s", link.playerIndex, link.path.c_str());
+		else
+			snprintf(buffer, sizeof(buffer), "p%zu %s %.0fms", link.playerIndex, link.path.c_str(), link.rttMs);
+		game->screen->fillColor();
+		game->screen->displayElement(sf::String(buffer), {0, line}, size.x, Screen::ALIGN_LEFT);
+		line -= 16.f;
+	}*/
 	game->screen->setView(old);
 }

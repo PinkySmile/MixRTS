@@ -16,14 +16,15 @@ namespace ProtoGame
 		return static_cast<uint16_t>(bytes[0] | (bytes[1] << 8));
 	}
 
-	PacketGameReady::PacketGameReady() :
-		opcode(OPCODE_GAME_READY)
+	PacketGameReady::PacketGameReady(uint8_t seenYours) :
+		opcode(OPCODE_GAME_READY),
+		seenYours(seenYours)
 	{
 	}
 
 	std::string PacketGameReady::toString() const
 	{
-		return "GAME_READY";
+		return std::string("GAME_READY seen=") + (this->seenYours ? "1" : "0");
 	}
 
 	PacketDelay::PacketDelay(uint32_t worstRttMs) :
@@ -77,16 +78,22 @@ namespace ProtoGame
 		return buffer;
 	}
 
-	PacketSyncTest::PacketSyncTest(uint32_t tick, uint64_t checksum) :
+	PacketSyncTest::PacketSyncTest(const SyncSlot *slots, uint8_t count) :
 		opcode(OPCODE_SYNC_TEST),
-		tick(tick),
-		checksum(checksum)
+		count(count)
 	{
+		memset(this->slots, 0, sizeof(this->slots));
+		if (this->count > 3)
+			this->count = 3;
+		if (this->count && slots)
+			memcpy(this->slots, slots, static_cast<size_t>(this->count) * sizeof(SyncSlot));
 	}
 
 	std::string PacketSyncTest::toString() const
 	{
-		return "SYNC_TEST tick=" + std::to_string(this->tick) + " checksum=" + std::to_string(this->checksum);
+		if (this->count == 0)
+			return "SYNC_TEST empty";
+		return "SYNC_TEST tick=" + std::to_string(this->slots[0].tick) + " checksum=" + std::to_string(this->slots[0].checksum) + " count=" + std::to_string(this->count);
 	}
 
 	PacketDesyncDetected::PacketDesyncDetected(uint32_t tick, uint64_t computed, uint64_t received) :
@@ -111,6 +118,16 @@ namespace ProtoGame
 	std::string PacketGameQuit::toString() const
 	{
 		return "GAME_QUIT last=" + std::to_string(this->lastTick);
+	}
+
+	PacketGameQuitAck::PacketGameQuitAck() :
+		opcode(OPCODE_GAME_QUIT_ACK)
+	{
+	}
+
+	std::string PacketGameQuitAck::toString() const
+	{
+		return "GAME_QUIT_ACK";
 	}
 
 	PacketTimeSync::PacketTimeSync(uint32_t tick, int64_t diffUs) :
@@ -140,6 +157,8 @@ namespace ProtoGame
 			return this->desync.toString();
 		case OPCODE_GAME_QUIT:
 			return this->quit.toString();
+		case OPCODE_GAME_QUIT_ACK:
+			return this->quitAck.toString();
 		case OPCODE_TIME_SYNC:
 			return this->timeSync.toString();
 		default:
@@ -180,11 +199,13 @@ namespace ProtoGame
 		case OPCODE_INPUT:
 			return inputValid(packet.input, size);
 		case OPCODE_SYNC_TEST:
-			return size == sizeof(PacketSyncTest);
+			return size == sizeof(PacketSyncTest) && packet.sync.count >= 1 && packet.sync.count <= 3;
 		case OPCODE_DESYNC_DETECTED:
 			return size == sizeof(PacketDesyncDetected);
 		case OPCODE_GAME_QUIT:
 			return size == sizeof(PacketGameQuit);
+		case OPCODE_GAME_QUIT_ACK:
+			return size == sizeof(PacketGameQuitAck);
 		case OPCODE_TIME_SYNC:
 			return size == sizeof(PacketTimeSync);
 		default:

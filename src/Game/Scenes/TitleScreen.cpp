@@ -39,7 +39,7 @@ static void startNetworkMatch(Lobby::ClientConnection &conn, const GameStartPara
 		if (order[i] == conn.myId())
 			local = i;
 		else
-			peers.push_back(Netplay::PeerEndpoint{order[i], i, conn.openForward(order[i])});
+			peers.push_back(Netplay::PeerEndpoint{order[i], i, conn.openPeerLink(order[i])});
 	}
 
 	auto net = std::make_shared<Netplay::Connection>(std::move(peers), local, params.settings.speed);

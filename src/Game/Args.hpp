@@ -22,6 +22,7 @@ struct Args {
 	std::string map;
 	std::vector<PlayerArg> players;
 	std::optional<unsigned short> lobbyServer;
+	std::optional<unsigned short> lobbyUdp;
 	std::string lobbyHost;
 	std::optional<unsigned short> lobbyConnectPort;
 	std::optional<unsigned> lobbyAutostart;

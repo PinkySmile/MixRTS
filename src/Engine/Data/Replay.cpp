@@ -25,8 +25,7 @@ public:
 	void bytes(const void *data, size_t size)
 	{
 		this->_out.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
-		if (!this->_out)
-			throw std::runtime_error("Failed to write replay file");
+		assert_msg(this->_out, "Failed to write replay file");
 	}
 
 	void u8(uint8_t v) { this->bytes(&v, 1); }
@@ -102,8 +101,7 @@ public:
 	void bytes(void *data, size_t size)
 	{
 		this->_in.read(static_cast<char *>(data), static_cast<std::streamsize>(size));
-		if (this->_in.gcount() != static_cast<std::streamsize>(size))
-			throw std::runtime_error("Truncated replay file");
+		assert_exp(this->_in.gcount() == static_cast<std::streamsize>(size));
 	}
 
 	uint8_t u8()
@@ -148,15 +146,13 @@ public:
 				return v;
 			shift += 7;
 		}
-		throw std::runtime_error("Replay varint is too long");
+		assert_not_reached_msg("Replay varint is too long");
 	}
 
 	std::string str()
 	{
 		uint64_t len = this->varint();
-
-		if (len > 1'000'000)
-			throw std::runtime_error("Replay string is too long");
+		assert_msg(len <= 1'000'000, "Replay string is too long");
 
 		std::string s(static_cast<size_t>(len), '\0');
 		if (len)
@@ -179,9 +175,7 @@ public:
 	std::vector<unsigned> indices()
 	{
 		uint64_t len = this->varint();
-
-		if (len > 100'000)
-			throw std::runtime_error("Replay unit list is too long");
+		assert_msg(len <= 100'000, "Replay unit list is too long");
 
 		std::vector<unsigned> values(static_cast<size_t>(len));
 		for (auto &value : values)
@@ -354,7 +348,7 @@ ReplayAction readReplayAction(BinaryReader &in)
 	case ACT_UI:
 		return UIChanged{in.u32()};
 	default:
-		throw std::runtime_error("Unknown replay action");
+		assert_not_reached_msg("Unknown replay action");
 	}
 }
 
@@ -364,8 +358,7 @@ ReplayData ReplayData::load(const std::filesystem::path &path)
 {
 	std::ifstream stream{path, std::ios::binary};
 
-	if (!stream)
-		throw std::runtime_error("Could not open replay file \"" + path.string() + "\"");
+	assert_msg(stream, "Could not open replay file \"" + path.string() + "\"");
 	return load(stream);
 }
 
@@ -374,10 +367,8 @@ ReplayData ReplayData::load(std::istream &stream)
 	BinaryReader in{stream};
 	ReplayData data;
 
-	if (in.u32() != MAGIC)
-		throw std::runtime_error("Not a replay file");
-	if (in.u8() != VERSION)
-		throw std::runtime_error("Unsupported replay version");
+	assert_msg(in.u32() == MAGIC, "Not a replay file");
+	assert_msg(in.u8() == VERSION, "Unsupported replay version");
 	data.seed = in.u32();
 	data.map = in.str();
 	data.mapCrc = in.u32();
@@ -417,8 +408,7 @@ void ReplayData::save(const std::filesystem::path &path) const
 {
 	std::ofstream stream{path, std::ios::binary};
 
-	if (!stream)
-		throw std::runtime_error("Could not write replay file \"" + path.string() + "\"");
+	assert_msg(stream, "Could not write replay file \"" + path.string() + "\"");
 	this->save(stream);
 }
 
@@ -547,16 +537,14 @@ ReplayAction ReplayData::readAction(const uint8_t *data, size_t size, size_t &co
 	ReplayAction action = ::readReplayAction(reader);
 	auto pos = stream.tellg();
 
-	if (pos < 0)
-		throw std::runtime_error("Truncated replay action");
+	assert_msg(pos >= 0, "Truncated replay action");
 	consumed = static_cast<size_t>(pos);
 	return action;
 }
 
 std::vector<uint8_t> ReplayData::encodeTickActions(const std::vector<ReplayAction> &actions)
 {
-	if (actions.size() > 255)
-		throw std::runtime_error("Too many actions in one tick");
+	assert_exp(actions.size() <= 255);
 
 	std::ostringstream stream{std::ios::out | std::ios::binary};
 	BinaryWriter writer{stream};
@@ -581,8 +569,7 @@ std::vector<ReplayAction> ReplayData::decodeTickActions(const uint8_t *data, siz
 	for (uint8_t i = 0; i < count; i++)
 		actions.push_back(::readReplayAction(reader));
 	stream.peek();
-	if (!stream.eof())
-		throw std::runtime_error("Tick action blob has trailing bytes");
+	assert_msg(stream.eof(), "Tick action blob has trailing bytes");
 	return actions;
 }
 

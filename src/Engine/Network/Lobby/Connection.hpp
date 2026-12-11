@@ -77,7 +77,7 @@ namespace Lobby {
 		template<typename T, typename ...Args>
 		void _send(Remote &remote, Args &&... args)
 		{
-			T packet= T(args...);
+			T packet = T(args...);
 
 			this->_send(remote, &packet, sizeof(packet));
 		}

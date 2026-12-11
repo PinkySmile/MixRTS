@@ -217,6 +217,12 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Network/Transport/ForwardTransport.cpp
 	src/Engine/Network/Transport/ForwardTransport.hpp
 	src/Engine/Network/Transport/ITransport.hpp
+	src/Engine/Network/Transport/UdpFrame.cpp
+	src/Engine/Network/Transport/UdpFrame.hpp
+	src/Engine/Network/Transport/UdpHub.cpp
+	src/Engine/Network/Transport/UdpHub.hpp
+	src/Engine/Network/Transport/PeerLink.cpp
+	src/Engine/Network/Transport/PeerLink.hpp
 	src/Engine/Network/Game/Packet.cpp
 	src/Engine/Network/Game/Packet.hpp
 	src/Engine/Network/Game/Connection.cpp
@@ -452,6 +458,7 @@ if (NOT NO_TEST)
 		tests/LobbyTests.cpp
 		tests/RollbackTests.cpp
 		tests/GameNetTests.cpp
+		tests/TransportTests.cpp
 		tests/main.cpp
 	)
 	target_compile_definitions(MixRTS-tests PRIVATE MOCK)

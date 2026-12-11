@@ -3,22 +3,32 @@
 //
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 #include "ServerConnection.hpp"
 #include "version.h"
 #include "Data/Map.hpp"
 #include "Data/Spawns.hpp"
+#include <cstdio>
 #include "Network/Exceptions.hpp"
 #include "Network/Transport/TCPTransport.hpp"
+#include "Network/Transport/UdpFrame.hpp"
 #include "Resources/Game.hpp"
 
 namespace Lobby {
 	void ServerConnection::host(unsigned short port)
 	{
-		sf::Socket::Status status = this->_listener.listen(port);
+		this->host(port, port);
+	}
+
+	void ServerConnection::host(unsigned short tcpPort, unsigned short udpPort)
+	{
+		sf::Socket::Status status = this->_listener.listen(tcpPort);
 
 		if (status != sf::Socket::Status::Done)
-			throw NetworkException("Failed to listen on port " + std::to_string(port));
+			throw NetworkException("Failed to listen on port " + std::to_string(tcpPort));
+		if (!this->_udp.open(udpPort, false))
+			throw NetworkException("Failed to listen on UDP port " + std::to_string(udpPort));
 		this->_listener.setBlocking(false);
 		this->_listening = true;
 		this->_assets = lobbyAssetChecksums();
@@ -29,8 +39,179 @@ namespace Lobby {
 		return this->_listener.getLocalPort();
 	}
 
+	unsigned short ServerConnection::getUdpPort() const
+	{
+		return this->_udp.v4Port();
+	}
+
+	uint32_t ServerConnection::_newMagic()
+	{
+		while (true) {
+			auto magic = static_cast<uint32_t>(game->random());
+
+			if (magic == 0)
+				continue;
+
+			bool used = false;
+
+			for (const auto &player : this->_udpPlayers)
+				used = used || player.second.magic == magic;
+			for (const auto &pair : this->_pairMagic)
+				used = used || pair.second == magic;
+			if (!used)
+				return magic;
+		}
+	}
+
+	static void packV4(uint8_t ip[16], const sf::IpAddress &address)
+	{
+		unsigned a = 0;
+		unsigned b = 0;
+		unsigned c = 0;
+		unsigned d = 0;
+
+		memset(ip, 0, 16);
+		if (sscanf(address.toString().c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4)
+			return;
+		ip[0] = static_cast<uint8_t>(a);
+		ip[1] = static_cast<uint8_t>(b);
+		ip[2] = static_cast<uint8_t>(c);
+		ip[3] = static_cast<uint8_t>(d);
+	}
+
+	void ServerConnection::_sendUdpOpen(Remote &remote)
+	{
+		UdpPlayer info;
+
+		info.magic = this->_newMagic();
+		this->_udpPlayers[remote.id] = info;
+		this->_send<ProtoLobby::PacketUDPOpen>(remote, info.magic, this->_udp.v4Port());
+	}
+
+	std::vector<ProtoLobby::PackedEndpoint> ServerConnection::_endpointsFor(uint8_t id) const
+	{
+		std::vector<ProtoLobby::PackedEndpoint> endpoints;
+		auto it = this->_udpPlayers.find(id);
+
+		if (it == this->_udpPlayers.end())
+			return endpoints;
+
+		const UdpPlayer &player = it->second;
+
+		if (player.hello) {
+			ProtoLobby::PackedEndpoint endpoint{};
+
+			endpoint.family = 4;
+			packV4(endpoint.ip, player.publicAddr);
+			endpoint.port = player.publicPort;
+			endpoints.push_back(endpoint);
+		}
+		if (player.hasLan && player.lanPort) {
+			ProtoLobby::PackedEndpoint endpoint{};
+
+			endpoint.family = 4;
+			memcpy(endpoint.ip, player.lan, 4);
+			endpoint.port = player.lanPort;
+			endpoints.push_back(endpoint);
+		}
+		if (player.hasV6 && player.v6Port) {
+			ProtoLobby::PackedEndpoint endpoint{};
+
+			endpoint.family = 6;
+			memcpy(endpoint.ip, player.v6, sizeof(player.v6));
+			endpoint.port = player.v6Port;
+			endpoints.push_back(endpoint);
+		}
+		return endpoints;
+	}
+
+	void ServerConnection::_sendPeerCandidates(uint8_t to, uint8_t about)
+	{
+		auto dest = this->_remotes.find(to);
+		auto key = std::minmax(to, about);
+		auto magic = this->_pairMagic.find({key.first, key.second});
+
+		if (dest == this->_remotes.end() || magic == this->_pairMagic.end() || dest->second->connectPhase != CONNECTION_STATE_CONNECTED)
+			return;
+
+		std::vector<char> packet = ProtoLobby::PacketPeerCandidates::create(about, magic->second, this->_endpointsFor(about));
+
+		this->_send(*dest->second, packet.data(), static_cast<uint32_t>(packet.size()));
+	}
+
+	void ServerConnection::_refreshPairs(uint8_t id)
+	{
+		if (!this->_players.contains(id))
+			return;
+		for (uint8_t other : this->_order) {
+			std::pair<uint8_t, uint8_t> key;
+
+			if (other == id)
+				continue;
+			key = std::minmax(id, other);
+			if (!this->_pairMagic.contains(key))
+				this->_pairMagic[key] = this->_newMagic();
+			this->_sendPeerCandidates(id, other);
+			this->_sendPeerCandidates(other, id);
+		}
+	}
+
+	void ServerConnection::_onUdp(const sf::IpAddress &from, unsigned short port, std::vector<char> bytes)
+	{
+		Netplay::UdpView view = Netplay::udpParse(bytes.data(), bytes.size());
+
+		if (!view.ok)
+			return;
+		if (view.kind == Netplay::UdpKind::ServerHello) {
+			for (auto &[id, player] : this->_udpPlayers) {
+				if (player.magic != view.magic)
+					continue;
+				player.hello = true;
+				player.publicAddr = from;
+				player.publicPort = port;
+
+				auto reply = Netplay::udpServerOlleh(view.magic);
+
+				this->_udp.send(from, port, reply.data(), reply.size());
+				this->_refreshPairs(id);
+				return;
+			}
+			return;
+		}
+		if (view.kind != Netplay::UdpKind::Relay || bytes.size() < 6)
+			return;
+
+		uint8_t sender = 0;
+		bool known = false;
+
+		for (const auto &[id, player] : this->_udpPlayers) {
+			if (!player.hello || player.magic != view.magic || player.publicPort != port || player.publicAddr != from)
+				continue;
+			sender = id;
+			known = true;
+			break;
+		}
+		if (!known || !this->_players.contains(sender))
+			return;
+
+		uint8_t target = view.player;
+		auto dest = this->_udpPlayers.find(target);
+
+		if (target == sender || !this->_players.contains(target) || dest == this->_udpPlayers.end() || !dest->second.hello)
+			return;
+		bytes[5] = static_cast<char>(sender);
+		this->_udp.send(dest->second.publicAddr, dest->second.publicPort, bytes.data(), bytes.size());
+	}
+
 	void ServerConnection::update()
 	{
+		if (this->_udp.openV4()) {
+			std::vector<Netplay::UdpHub::Datagram> datagrams;
+
+			this->_udp.poll(datagrams);
+			for (Netplay::UdpHub::Datagram &datagram : datagrams)
+				this->_onUdp(datagram.from, datagram.port, std::move(datagram.bytes));
+		}
 		if (this->_listening) {
 			while (true) {
 				auto socket = std::make_unique<sf::TcpSocket>();
@@ -130,7 +311,7 @@ namespace Lobby {
 
 			if (name.empty())
 				continue;
-			printf("Check faction %i (%s): %08Xi", i, name.c_str(), packet.factions()[i].crc);
+			printf("Check faction %i (%s): %08X", i, name.c_str(), packet.factions()[i].crc);
 			if (it == this->_assets.factions.end()) {
 				printf(": not found\n");
 				return false;
@@ -276,11 +457,18 @@ namespace Lobby {
 
 		bool wasAdmin = it->second.admin;
 		uint8_t id = remote.id;
-		auto order = std::find(this->_order.begin(), this->_order.end(), id);
+		auto order = std::ranges::find(this->_order, id);
 
 		if (order != this->_order.end())
 			this->_order.erase(order);
 		this->_players.erase(it);
+		this->_udpPlayers.erase(id);
+		for (auto pair = this->_pairMagic.begin(); pair != this->_pairMagic.end(); ) {
+			if (pair->first.first == id || pair->first.second == id)
+				pair = this->_pairMagic.erase(pair);
+			else
+				++pair;
+		}
 
 		ProtoLobby::PacketPlayerLeft left(id);
 
@@ -290,152 +478,202 @@ namespace Lobby {
 		this->_unlockIfDone();
 	}
 
+	void ServerConnection::_handlePacket(Remote &remote, ProtoCommon::PacketHello &packet, size_t size)
+	{
+		if (remote.connectPhase != CONNECTION_STATE_NOT_INITIALIZED)
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoCommon::OPCODE_HELLO, size);
+		if (packet.getMagic() != ProtoCommon::PacketHello::computeMagic(REAL_VERSION_STR))
+			return this->_fail(remote, ProtoCommon::ERROR_VERSION_MISMATCH, ProtoCommon::OPCODE_HELLO, size);
+		remote.connectPhase = CONNECTION_STATE_CONNECTING;
+		this->_send<ProtoCommon::PacketOlleh>(remote);
+	}
+
+	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketJoinRequest &packet, size_t size)
+	{
+		if (remote.connectPhase != CONNECTION_STATE_CONNECTING || this->_players.contains(remote.id) || this->_spectators.contains(remote.id))
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_JOIN_REQUEST, size);
+
+		std::string name = ProtoLobby::fixedString(packet.name, sizeof(packet.name));
+
+		if (name.empty())
+			return this->_fail(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_JOIN_REQUEST, size);
+		printf("New player joined: %i %s\n", remote.id, name.c_str());
+
+		std::unordered_map<std::string, uint32_t> maps;
+
+		if (!this->_checksumsMatch(packet, maps))
+			return this->_fail(remote, ProtoCommon::ERROR_ASSETS_MISMATCH, ProtoLobby::OPCODE_JOIN_REQUEST, size);
+		if (this->_gameRunning) {
+			std::shared_ptr<ProtoLobby::PacketGameStart> start = ProtoLobby::PacketGameStart::create(this->_lastStart, true);
+
+			remote.connectPhase = CONNECTION_STATE_CONNECTED;
+			this->_spectators.insert(remote.id);
+			return this->_send(remote, start.get(), static_cast<uint32_t>(start->packetSize()));
+		}
+
+		PlayerRecord record;
+
+		record.id = remote.id;
+		record.name = name;
+		record.arg.faction = this->_defaultFaction();
+		record.arg.color = packet.color.get();
+		record.arg.team = static_cast<char>(this->_order.size());
+		record.arg.control = true;
+		record.admin = this->_order.empty();
+		record.maps = std::move(maps);
+		if (record.admin)
+			this->_admin = record.id;
+		this->_order.push_back(record.id);
+		this->_players.emplace(record.id, record);
+		remote.connectPhase = CONNECTION_STATE_CONNECTED;
+		this->_sendJoinAccept(remote);
+		this->_sendUdpOpen(remote);
+		this->_refreshPairs(record.id);
+
+		ProtoLobby::PacketPlayerJoin joined(record.id, record.name, record.arg.color);
+
+		this->_broadcast(&joined, sizeof(joined), record.id);
+		return this->_broadcastPlayer(record.id);
+	}
+
+	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketPlayerUpdate &packet, size_t size)
+	{
+		auto it = this->_players.find(remote.id);
+
+		if (it == this->_players.end())
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_PLAYER_UPDATE, size);
+		if (this->_gameRunning)
+			return this->_error(remote, ProtoCommon::ERROR_GAME_ALREADY_STARTED, ProtoLobby::OPCODE_PLAYER_UPDATE, size);
+
+		PlayerArg arg = packet.data.get();
+
+		if (!this->_assets.factions.contains(arg.faction))
+			return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_PLAYER_UPDATE, size);
+		if (arg.spawnPointIndex) {
+			const MapInfo *map = this->_map.empty() ? nullptr : this->_findMap(this->_map);
+
+			if (!map || *arg.spawnPointIndex >= map->startAreas.size())
+				return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_PLAYER_UPDATE, size);
+		}
+
+		std::string name = ProtoLobby::fixedString(packet.data.name, sizeof(packet.data.name));
+
+		if (!name.empty())
+			it->second.name = std::move(name);
+		arg.control = true;
+		it->second.arg = std::move(arg);
+		printf("%s (%i) changed to %s (%d,%d,%d) %i\n", it->second.name.c_str(), it->first, it->second.arg.faction.c_str(), it->second.arg.color.h, it->second.arg.color.s, it->second.arg.color.l, it->second.arg.team);
+		return this->_broadcastPlayer(it->second.id);
+	}
+
+	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketSettingChange &packet, size_t size)
+	{
+		if (!this->_isAdmin(remote.id))
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_SETTING_CHANGE, size);
+		if (this->_gameRunning)
+			return this->_error(remote, ProtoCommon::ERROR_GAME_ALREADY_STARTED, ProtoLobby::OPCODE_SETTING_CHANGE, size);
+
+		std::string map = ProtoLobby::fixedString(packet.map, sizeof(packet.map));
+
+		if (map.empty())
+			return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_SETTING_CHANGE, size);
+
+		auto serverMap = this->_assets.maps.find(map);
+
+		if (serverMap == this->_assets.maps.end())
+			return this->_error(remote, ProtoCommon::ERROR_ASSETS_MISMATCH, ProtoLobby::OPCODE_SETTING_CHANGE, size);
+		for (uint8_t id : this->_order) {
+			const auto &known = this->_players.at(id).maps;
+			auto clientMap = known.find(map);
+
+			if (clientMap == known.end() || clientMap->second != serverMap->second) {
+				if (clientMap == known.end())
+					printf("%s: Client id %i doesn't have map\n", map.c_str(), id);
+				else
+					printf("%s: Client id %i has different map checksum: %i vs %i\n", map.c_str(), id, clientMap->second, serverMap->second);
+				return this->_error(remote, ProtoCommon::ERROR_ASSETS_MISMATCH, ProtoLobby::OPCODE_SETTING_CHANGE, size);
+			}
+		}
+		this->_map = map;
+		this->_settings = packet.settings.get();
+
+		ProtoLobby::PacketSettingChange echo(this->_map, this->_settings);
+
+		this->_broadcast(&echo, sizeof(echo));
+	}
+
+	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketGameStart &packet, size_t size)
+	{
+		if (!packet.isRequest(size))
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_GAME_START, size);
+		if (!this->_isAdmin(remote.id))
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_GAME_START, size);
+		if (this->_gameRunning)
+			return this->_error(remote, ProtoCommon::ERROR_GAME_ALREADY_STARTED, ProtoLobby::OPCODE_GAME_START, size);
+		return this->_startGame(remote, size);
+	}
+
+	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketCandidates &packet, size_t size)
+	{
+		auto it = this->_udpPlayers.find(remote.id);
+
+		if (it == this->_udpPlayers.end() || !this->_players.contains(remote.id))
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_CANDIDATES, size);
+		it->second.hasLan = packet.v4Port != 0;
+		it->second.lanPort = packet.v4Port;
+		memcpy(it->second.lan, packet.v4, sizeof(it->second.lan));
+		it->second.hasV6 = packet.v6Port != 0;
+		it->second.v6Port = packet.v6Port;
+		memcpy(it->second.v6, packet.v6, sizeof(it->second.v6));
+		return this->_refreshPairs(remote.id);
+	}
+
+	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketForward &packet, size_t size)
+	{
+		if (!this->_players.contains(remote.id) || size < sizeof(ProtoLobby::PacketForward))
+			return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_FORWARD, size);
+
+		uint8_t target = packet.player;
+		auto dest = this->_remotes.find(target);
+
+		if (target == remote.id || !this->_players.contains(target) || dest == this->_remotes.end())
+			return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_FORWARD, size);
+		packet.player = remote.id;
+		return this->_send(*dest->second, &packet, static_cast<uint32_t>(size));
+	}
+
+	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketGameEnd &, size_t size)
+	{
+		if (!this->_gameRunning)
+			return this->_error(remote, ProtoCommon::ERROR_GAME_NOT_STARTED, ProtoLobby::OPCODE_GAME_END, size);
+
+		auto it = this->_players.find(remote.id);
+
+		if (it == this->_players.end() || !it->second.inGame)
+			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_GAME_END, size);
+		it->second.gameEnded = true;
+		return this->_unlockIfDone();
+	}
+
 	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::Packet &packet, size_t size)
 	{
 		switch (static_cast<int>(packet.opcode)) {
 		case ProtoCommon::OPCODE_HELLO:
-			if (remote.connectPhase != CONNECTION_STATE_NOT_INITIALIZED)
-				return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
-			if (packet.common.hello.getMagic() != ProtoCommon::PacketHello::computeMagic(REAL_VERSION_STR))
-				return this->_fail(remote, ProtoCommon::ERROR_VERSION_MISMATCH, packet.opcode, size);
-			remote.connectPhase = CONNECTION_STATE_CONNECTING;
-			return this->_send<ProtoCommon::PacketOlleh>(remote);
-		case ProtoLobby::OPCODE_JOIN_REQUEST: {
-			if (remote.connectPhase != CONNECTION_STATE_CONNECTING || this->_players.contains(remote.id) || this->_spectators.contains(remote.id))
-				return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
-
-			std::string name = ProtoLobby::fixedString(packet.joinRequest.name, sizeof(packet.joinRequest.name));
-
-			if (name.empty())
-				return this->_fail(remote, ProtoCommon::ERROR_INVALID_DATA, packet.opcode, size);
-			printf("New player joined: %i %s\n", remote.id, name.c_str());
-
-			std::unordered_map<std::string, uint32_t> maps;
-
-			if (!this->_checksumsMatch(packet.joinRequest, maps))
-				return this->_fail(remote, ProtoCommon::ERROR_ASSETS_MISMATCH, packet.opcode, size);
-			if (this->_gameRunning) {
-				std::shared_ptr<ProtoLobby::PacketGameStart> start = ProtoLobby::PacketGameStart::create(this->_lastStart, true);
-
-				remote.connectPhase = CONNECTION_STATE_CONNECTED;
-				this->_spectators.insert(remote.id);
-				return this->_send(remote, start.get(), static_cast<uint32_t>(start->packetSize()));
-			}
-
-			PlayerRecord record;
-
-			record.id = remote.id;
-			record.name = name;
-			record.arg.faction = this->_defaultFaction();
-			record.arg.color = packet.joinRequest.color.get();
-			record.arg.team = static_cast<char>(this->_order.size());
-			record.arg.control = true;
-			record.admin = this->_order.empty();
-			record.maps = std::move(maps);
-			if (record.admin)
-				this->_admin = record.id;
-			this->_order.push_back(record.id);
-			this->_players.emplace(record.id, record);
-			remote.connectPhase = CONNECTION_STATE_CONNECTED;
-			this->_sendJoinAccept(remote);
-
-			ProtoLobby::PacketPlayerJoin joined(record.id, record.name, record.arg.color);
-
-			this->_broadcast(&joined, sizeof(joined), record.id);
-			return this->_broadcastPlayer(record.id);
-		}
-		case ProtoLobby::OPCODE_PLAYER_UPDATE: {
-			auto it = this->_players.find(remote.id);
-
-			if (it == this->_players.end())
-				return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
-			if (this->_gameRunning)
-				return this->_error(remote, ProtoCommon::ERROR_GAME_ALREADY_STARTED, packet.opcode, size);
-
-			PlayerArg arg = packet.playerUpdate.data.get();
-
-			if (!this->_assets.factions.contains(arg.faction))
-				return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, packet.opcode, size);
-			if (arg.spawnPointIndex) {
-				const MapInfo *map = this->_map.empty() ? nullptr : this->_findMap(this->_map);
-
-				if (!map || *arg.spawnPointIndex >= map->startAreas.size())
-					return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, packet.opcode, size);
-			}
-
-			std::string name = ProtoLobby::fixedString(packet.playerUpdate.data.name, sizeof(packet.playerUpdate.data.name));
-
-			if (!name.empty())
-				it->second.name = std::move(name);
-			arg.control = true;
-			it->second.arg = std::move(arg);
-			return this->_broadcastPlayer(it->second.id);
-		}
-		case ProtoLobby::OPCODE_SETTING_CHANGE: {
-			if (!this->_isAdmin(remote.id))
-				return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
-			if (this->_gameRunning)
-				return this->_error(remote, ProtoCommon::ERROR_GAME_ALREADY_STARTED, packet.opcode, size);
-
-			std::string map = ProtoLobby::fixedString(packet.settingChange.map, sizeof(packet.settingChange.map));
-
-			if (map.empty())
-				return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, packet.opcode, size);
-
-			auto serverMap = this->_assets.maps.find(map);
-
-			if (serverMap == this->_assets.maps.end())
-				return this->_error(remote, ProtoCommon::ERROR_ASSETS_MISMATCH, packet.opcode, size);
-			for (uint8_t id : this->_order) {
-				const auto &known = this->_players.at(id).maps;
-				auto clientMap = known.find(map);
-
-				if (clientMap == known.end() || clientMap->second != serverMap->second) {
-					if (clientMap == known.end())
-						printf("%s: Client id %i doesn't have map\n", map.c_str(), id);
-					else
-						printf("%s: Client id %i has different map checksum: %i vs %i\n", map.c_str(), id, clientMap->second, serverMap->second);
-					return this->_error(remote, ProtoCommon::ERROR_ASSETS_MISMATCH, packet.opcode, size);
-				}
-			}
-			this->_map = map;
-			this->_settings = packet.settingChange.settings.get();
-
-			ProtoLobby::PacketSettingChange echo(this->_map, this->_settings);
-
-			return this->_broadcast(&echo, sizeof(echo));
-		}
+			return this->_handlePacket(remote, packet.common.hello, size);
+		case ProtoLobby::OPCODE_JOIN_REQUEST:
+			return this->_handlePacket(remote, packet.joinRequest, size);
+		case ProtoLobby::OPCODE_PLAYER_UPDATE:
+			return this->_handlePacket(remote, packet.playerUpdate, size);
+		case ProtoLobby::OPCODE_SETTING_CHANGE:
+			return this->_handlePacket(remote, packet.settingChange, size);
 		case ProtoLobby::OPCODE_GAME_START:
-			if (!packet.gameStart.isRequest(size))
-				return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
-			if (!this->_isAdmin(remote.id))
-				return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
-			if (this->_gameRunning)
-				return this->_error(remote, ProtoCommon::ERROR_GAME_ALREADY_STARTED, packet.opcode, size);
-			return this->_startGame(remote, size);
-		case ProtoLobby::OPCODE_FORWARD: {
-			if (!this->_players.contains(remote.id) || size < sizeof(ProtoLobby::PacketForward))
-				return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, packet.opcode, size);
-
-			uint8_t target = packet.forward.player;
-			auto dest = this->_remotes.find(target);
-
-			if (target == remote.id || !this->_players.contains(target) || dest == this->_remotes.end())
-				return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, packet.opcode, size);
-			packet.forward.player = remote.id;
-			return this->_send(*dest->second, &packet, static_cast<uint32_t>(size));
-		}
-		case ProtoLobby::OPCODE_GAME_END: {
-			if (!this->_gameRunning)
-				return this->_error(remote, ProtoCommon::ERROR_GAME_NOT_STARTED, packet.opcode, size);
-
-			auto it = this->_players.find(remote.id);
-
-			if (it == this->_players.end() || !it->second.inGame)
-				return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
-			it->second.gameEnded = true;
-			return this->_unlockIfDone();
-		}
+			return this->_handlePacket(remote, packet.gameStart, size);
+		case ProtoLobby::OPCODE_CANDIDATES:
+			return this->_handlePacket(remote, packet.candidates, size);
+		case ProtoLobby::OPCODE_FORWARD:
+			return this->_handlePacket(remote, packet.forward, size);
+		case ProtoLobby::OPCODE_GAME_END:
+			return this->_handlePacket(remote, packet.gameEnd, size);
 		default:
 			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
 		}

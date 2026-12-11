@@ -473,3 +473,46 @@ TEST_F(LobbyTest, SettingChangeRejectedWhenPlayerLacksMap)
 	EXPECT_EQ(*code, ProtoCommon::ERROR_ASSETS_MISMATCH);
 	EXPECT_EQ(admin.lobby().map, current);
 }
+
+TEST_F(LobbyTest, LocalhostOpensDirectV4AndUdpRelay)
+{
+	Lobby::ServerConnection server;
+	Lobby::ClientConnection alice;
+	Lobby::ClientConnection bob;
+	std::vector<Lobby::ClientConnection *> clients;
+
+	server.host(sf::Socket::AnyPort);
+	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice", HSLColor{1, 2, 3}));
+	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob", HSLColor{4, 5, 6}));
+
+	std::shared_ptr<Netplay::PeerLink> toBob = alice.openPeerLink(bob.myId());
+	std::shared_ptr<Netplay::PeerLink> toAlice = bob.openPeerLink(alice.myId());
+
+	ASSERT_TRUE(pump(server, {&alice, &bob}, [&] {
+		return toBob->alive(Netplay::PeerLink::Kind::P2P4) &&
+			toBob->alive(Netplay::PeerLink::Kind::UdpRelay) &&
+			toAlice->alive(Netplay::PeerLink::Kind::P2P4) &&
+			toAlice->alive(Netplay::PeerLink::Kind::UdpRelay);
+	}));
+}
+
+TEST_F(LobbyTest, LocalhostOpensDirectV6)
+{
+	Lobby::ServerConnection server;
+	Lobby::ClientConnection alice;
+	Lobby::ClientConnection bob;
+	std::vector<Lobby::ClientConnection *> clients;
+
+	server.host(sf::Socket::AnyPort);
+	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice", HSLColor{1, 2, 3}));
+	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob", HSLColor{4, 5, 6}));
+	if (!alice.hasIpv6() || !bob.hasIpv6())
+		GTEST_SKIP() << "IPv6 socket did not bind";
+
+	std::shared_ptr<Netplay::PeerLink> toBob = alice.openPeerLink(bob.myId());
+	std::shared_ptr<Netplay::PeerLink> toAlice = bob.openPeerLink(alice.myId());
+
+	ASSERT_TRUE(pump(server, {&alice, &bob}, [&] {
+		return toBob->alive(Netplay::PeerLink::Kind::P2P6) && toAlice->alive(Netplay::PeerLink::Kind::P2P6);
+	}));
+}

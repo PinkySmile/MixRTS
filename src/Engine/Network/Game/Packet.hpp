@@ -23,14 +23,16 @@ namespace ProtoGame
 		OPCODE_DESYNC_DETECTED,
 		OPCODE_GAME_QUIT,
 		OPCODE_TIME_SYNC,
+		OPCODE_GAME_QUIT_ACK,
 		OPCODE_COUNT
 	};
 
 #pragma pack(push, 1)
 	struct PacketGameReady {
 		Opcode opcode;
+		uint8_t seenYours;
 
-		PacketGameReady();
+		explicit PacketGameReady(uint8_t seenYours = 0);
 		[[nodiscard]] std::string toString() const;
 	};
 
@@ -55,12 +57,18 @@ namespace ProtoGame
 		static std::vector<char> create(uint32_t ackTick, uint32_t firstTick, const std::vector<std::vector<uint8_t>> &ticks);
 	};
 
-	struct PacketSyncTest {
-		Opcode opcode;
+	struct SyncSlot {
 		uint32_t tick;
 		uint64_t checksum;
+	};
 
-		PacketSyncTest(uint32_t tick, uint64_t checksum);
+	//! The last few checksums, so one lost packet is covered by the next one.
+	struct PacketSyncTest {
+		Opcode opcode;
+		uint8_t count;
+		SyncSlot slots[3];
+
+		explicit PacketSyncTest(const SyncSlot *slots, uint8_t count);
 		[[nodiscard]] std::string toString() const;
 	};
 
@@ -83,6 +91,13 @@ namespace ProtoGame
 	};
 
 	//! One clock sample. Losing it is harmless: the next sample replaces it in the average.
+	struct PacketGameQuitAck {
+		Opcode opcode;
+
+		PacketGameQuitAck();
+		[[nodiscard]] std::string toString() const;
+	};
+
 	struct PacketTimeSync {
 		Opcode opcode;
 		uint32_t tick;
@@ -94,6 +109,7 @@ namespace ProtoGame
 
 	union Packet {
 		Opcode opcode;
+		ProtoCommon::Packet common;
 		PacketGameReady ready;
 		PacketDelay delay;
 		PacketGameInput input;
@@ -101,6 +117,7 @@ namespace ProtoGame
 		PacketDesyncDetected desync;
 		PacketGameQuit quit;
 		PacketTimeSync timeSync;
+		PacketGameQuitAck quitAck;
 
 		[[nodiscard]] std::string toString() const;
 	};

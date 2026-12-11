@@ -281,15 +281,11 @@ namespace ProtoLobby
 
 
 	// ------- OPCODE_UDP_OPEN -------
-	PacketUDPOpen::PacketUDPOpen(uint32_t magic, const char *ip, uint16_t port) :
+	PacketUDPOpen::PacketUDPOpen(uint32_t magic, uint16_t port) :
 		opcode(OPCODE_UDP_OPEN),
 		magic(magic),
 		port(port)
 	{
-		if (ip)
-			memcpy(this->ip, ip, sizeof(this->ip));
-		else
-			memset(this->ip, 0, sizeof(this->ip));
 	}
 
 	std::string PacketUDPOpen::toString() const
@@ -457,6 +453,62 @@ namespace ProtoLobby
 	// ------------------------------
 
 
+	// ------- OPCODE_CANDIDATES -------
+	PacketCandidates::PacketCandidates(const uint8_t v4[4], uint16_t v4Port, const uint8_t v6[16], uint16_t v6Port) :
+		opcode(OPCODE_CANDIDATES),
+		v4Port(v4Port),
+		v6Port(v6Port)
+	{
+		if (v4)
+			memcpy(this->v4, v4, sizeof(this->v4));
+		else
+			memset(this->v4, 0, sizeof(this->v4));
+		if (v6)
+			memcpy(this->v6, v6, sizeof(this->v6));
+		else
+			memset(this->v6, 0, sizeof(this->v6));
+	}
+
+	std::string PacketCandidates::toString() const
+	{
+		return "Packet CANDIDATES v4 port " + std::to_string(this->v4Port) + " v6 port " + std::to_string(this->v6Port);
+	}
+	// ---------------------------------
+
+
+	// ------- OPCODE_PEER_CANDIDATES -------
+	PacketPeerCandidates::PacketPeerCandidates(uint8_t player, uint32_t magic, uint8_t count) :
+		opcode(OPCODE_PEER_CANDIDATES),
+		player(player),
+		magic(magic),
+		count(count)
+	{
+	}
+
+	std::vector<char> PacketPeerCandidates::create(uint8_t player, uint32_t magic, const std::vector<PackedEndpoint> &endpoints)
+	{
+		std::vector<char> buffer(sizeof(PacketPeerCandidates) + endpoints.size() * sizeof(PackedEndpoint));
+		auto *packet = new (buffer.data()) PacketPeerCandidates(player, magic, static_cast<uint8_t>(endpoints.size()));
+
+		if (!endpoints.empty())
+			memcpy(packet->endpoints, endpoints.data(), endpoints.size() * sizeof(PackedEndpoint));
+		return buffer;
+	}
+
+	bool PacketPeerCandidates::validSize(size_t size) const
+	{
+		if (size < sizeof(PacketPeerCandidates))
+			return false;
+		return size == sizeof(PacketPeerCandidates) + static_cast<size_t>(this->count) * sizeof(PackedEndpoint);
+	}
+
+	std::string PacketPeerCandidates::toString() const
+	{
+		return "Packet PEER_CANDIDATES player " + std::to_string(this->player) + " endpoints " + std::to_string(this->count);
+	}
+	// --------------------------------------
+
+
 	bool hasValidSize(const Packet &packet, size_t size)
 	{
 		if (size < sizeof(Opcode))
@@ -484,6 +536,10 @@ namespace ProtoLobby
 			return size == sizeof(PacketGameEnd);
 		case OPCODE_FORWARD:
 			return size >= sizeof(PacketForward);
+		case OPCODE_CANDIDATES:
+			return size == sizeof(PacketCandidates);
+		case OPCODE_PEER_CANDIDATES:
+			return packet.peerCandidates.validSize(size);
 		case OPCODE_COUNT:
 			return false;
 		default:
@@ -531,6 +587,10 @@ namespace ProtoLobby
 			return this->gameEnd.toString();
 		case OPCODE_FORWARD:
 			return this->forward.toString();
+		case OPCODE_CANDIDATES:
+			return this->candidates.toString();
+		case OPCODE_PEER_CANDIDATES:
+			return this->peerCandidates.toString();
 		default:
 			return this->common.toString();
 		}

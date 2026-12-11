@@ -187,7 +187,7 @@ static void updateAutostart(const Args &args)
 
 	if (!args.lobbyAutostart)
 		return;
-	if (autostartStage >= 2)
+	if (autostartStage >= 102)
 		return;
 	if (game->lobby->startedGame())
 		return;
@@ -205,16 +205,18 @@ static void updateAutostart(const Args &args)
 		} else {
 			if (game->lobby->players().size() < *args.lobbyAutostart)
 				return;
+			autostartStage++;
+			if (autostartStage < 102)
+				return;
 			game->lobby->requestStart();
-			autostartStage = 2;
 		}
 	} else {
 		if (args.players.empty()) {
 			game->logger.error("--lobby-autostart needs --players");
-			autostartStage = 2;
+			autostartStage = 102;
 		} else if (autostartStage == 0) {
 			game->lobby->updateSelf(args.players[0]);
-			autostartStage = 2;
+			autostartStage = 102;
 		}
 	}
 }
@@ -274,7 +276,7 @@ int main(int argc, char **argv)
 		if (args.lobbyServer) {
 			Lobby::ServerConnection server;
 
-			server.host(*args.lobbyServer);
+			server.host(*args.lobbyServer, args.lobbyUdp.value_or(*args.lobbyServer));
 			game->logger.info("Lobby server listening on port " + std::to_string(server.getPort()));
 			while (true) {
 				server.update();
@@ -299,6 +301,11 @@ int main(int argc, char **argv)
 		while (game->screen->isOpen()) {
 			Profiler::get().beginFrame();
 			TRY {
+				if (game->net) {
+					game->net->update();
+					if (game->net->lingerDone())
+						game->net.reset();
+				}
 				if (game->lobby) {
 					game->lobby->update();
 					updateAutostart(args);
