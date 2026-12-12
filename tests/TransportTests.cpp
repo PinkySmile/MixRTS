@@ -76,7 +76,7 @@ TEST(Transport, PeerLinkPicksTheFasterPathAndReadsEveryPath)
 	std::vector<char> relayAck = ack(relay.back());
 
 	link.receiveFrame(Netplay::PeerLink::Kind::UdpRelay, relayAck.data(), relayAck.size(), nullptr, 0);
-	EXPECT_EQ(link.pathName(), "tcp");
+	EXPECT_EQ(link.pathName(), "tcp-relay");
 	EXPECT_LT(link.pathRttMs(), 15.f);
 
 	Netplay::UdpReassembler messages;
@@ -95,7 +95,7 @@ TEST(Transport, PeerLinkPicksTheFasterPathAndReadsEveryPath)
 	std::this_thread::sleep_for(std::chrono::milliseconds(2100));
 	link.update();
 	EXPECT_FALSE(link.alive(Netplay::PeerLink::Kind::UdpRelay));
-	EXPECT_EQ(link.pathName(), "tcp");
+	EXPECT_EQ(link.pathName(), "tcp-relay");
 }
 
 TEST(Transport, ASmallRttGapDoesNotStealThePath)

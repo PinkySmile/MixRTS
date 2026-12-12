@@ -24,6 +24,9 @@ namespace ProtoGame
 		OPCODE_GAME_QUIT,
 		OPCODE_TIME_SYNC,
 		OPCODE_GAME_QUIT_ACK,
+		OPCODE_REPLAY_REQUEST,
+		OPCODE_REPLAY,
+		OPCODE_REPLAY_STATE,
 		OPCODE_COUNT
 	};
 
@@ -107,6 +110,43 @@ namespace ProtoGame
 		[[nodiscard]] std::string toString() const;
 	};
 
+	//! A spectator asks one player for confirmed ticks. `allowState` is 1 until the first reply.
+	struct PacketReplayRequest {
+		Opcode opcode;
+		uint32_t gameId;
+		uint32_t firstTick;
+		uint8_t allowState;
+
+		[[nodiscard]] std::string toString() const;
+	};
+
+	//! Uncompressed confirmed ticks. At most 500. Checksums follow the header for ticks where tick % 20 == 0,
+	//! then each tick is one uint16_t size and one replay slot per player. `done` is 1 when this packet
+	//! reaches the last tick of a finished match.
+	struct PacketReplay {
+		Opcode opcode;
+		uint32_t gameId;
+		uint32_t firstTick;
+		uint16_t tickCount;
+		uint8_t playerCount;
+		uint8_t done;
+		uint8_t checksumCount;
+
+		[[nodiscard]] std::string toString() const;
+	};
+
+	//! One piece of a confirmed snapshot. Pieces are 60 KB so a large state stays under the lobby buffer.
+	struct PacketReplayState {
+		Opcode opcode;
+		uint32_t gameId;
+		uint32_t tick;
+		uint64_t checksum;
+		uint32_t totalSize;
+		uint32_t offset;
+
+		[[nodiscard]] std::string toString() const;
+	};
+
 	union Packet {
 		Opcode opcode;
 		ProtoCommon::Packet common;
@@ -118,6 +158,9 @@ namespace ProtoGame
 		PacketGameQuit quit;
 		PacketTimeSync timeSync;
 		PacketGameQuitAck quitAck;
+		PacketReplayRequest replayRequest;
+		PacketReplay replay;
+		PacketReplayState replayState;
 
 		[[nodiscard]] std::string toString() const;
 	};

@@ -370,18 +370,19 @@ namespace ProtoLobby
 
 
 	// ------- OPCODE_GAME_START -------
-	PacketGameStart::PacketGameStart(const GameStartParams &params, bool spectator) :
+	PacketGameStart::PacketGameStart(const GameStartParams &params, bool spectator, uint32_t gameId) :
 		opcode(OPCODE_GAME_START),
 		spectator(spectator),
+		gameId(gameId),
 		startParams(params)
 	{
 	}
 
-	std::shared_ptr<PacketGameStart> PacketGameStart::create(const GameStartParams &params, bool spectator)
+	std::shared_ptr<PacketGameStart> PacketGameStart::create(const GameStartParams &params, bool spectator, uint32_t gameId)
 	{
 		size_t bytes = sizeof(PacketGameStart) + params.players.size() * sizeof(PackedPlayerParams);
 		auto *buffer = calloc(1, bytes);
-		auto *packet = new (buffer) PacketGameStart(params, spectator);
+		auto *packet = new (buffer) PacketGameStart(params, spectator, gameId);
 
 		return {packet, free};
 	}
@@ -509,6 +510,21 @@ namespace ProtoLobby
 	// --------------------------------------
 
 
+	// ------- OPCODE_SPECTATE -------
+	PacketSpectate::PacketSpectate(uint32_t gameId, uint8_t source) :
+		opcode(OPCODE_SPECTATE),
+		gameId(gameId),
+		source(source)
+	{
+	}
+
+	std::string PacketSpectate::toString() const
+	{
+		return "Packet SPECTATE game " + std::to_string(this->gameId) + " source " + std::to_string(this->source);
+	}
+	// -----------------------------
+
+
 	bool hasValidSize(const Packet &packet, size_t size)
 	{
 		if (size < sizeof(Opcode))
@@ -540,6 +556,8 @@ namespace ProtoLobby
 			return size == sizeof(PacketCandidates);
 		case OPCODE_PEER_CANDIDATES:
 			return packet.peerCandidates.validSize(size);
+		case OPCODE_SPECTATE:
+			return size == sizeof(PacketSpectate);
 		case OPCODE_COUNT:
 			return false;
 		default:
@@ -591,6 +609,8 @@ namespace ProtoLobby
 			return this->candidates.toString();
 		case OPCODE_PEER_CANDIDATES:
 			return this->peerCandidates.toString();
+		case OPCODE_SPECTATE:
+			return this->spectate.toString();
 		default:
 			return this->common.toString();
 		}

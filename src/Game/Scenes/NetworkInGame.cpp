@@ -14,6 +14,7 @@
 #include "Network/Inputs/LocalInput.hpp"
 #include "Network/Inputs/RemoteInput.hpp"
 #include "Network/Lobby/ClientConnection.hpp"
+#include "Network/Spectator/SpectatorFeed.hpp"
 #include "Resources/Assert.hpp"
 #include "UI/RollbackCombinedUI.hpp"
 
@@ -38,6 +39,7 @@ NetworkInGame::NetworkInGame(
 	};
 	this->_net->onDesync = [this](uint32_t tick, uint64_t computed, uint64_t received) {
 		game->logger.error("Desynced at tick " + std::to_string(tick) + " computed " + std::to_string(computed) + " received " + std::to_string(received));
+		this->_saveDesyncState(tick);
 		if (this->_netError.empty())
 			this->_netError = "Desynced at tick " + std::to_string(tick);
 	};
@@ -55,6 +57,13 @@ void NetworkInGame::_endNet()
 	if (this->_netEnded)
 		return;
 	this->_netEnded = true;
+	if (this->_rollback)
+		this->_rollback->onConfirmed = nullptr;
+	if (this->_feedId != 0) {
+		game->lobby->spectatorFeed().clearStateProvider(this->_feedId);
+		game->lobby->spectatorFeed().finish(this->_feedId);
+		this->_feedId = 0;
+	}
 
 	uint32_t tick = 0;
 
@@ -123,6 +132,20 @@ void NetworkInGame::_saveReplay(const std::filesystem::path &dir)
 	}
 }
 
+void NetworkInGame::_saveDesyncState(uint32_t tick)
+{
+	if (!this->_rollback)
+		return;
+
+	const GameManager::GameStateSnapshot *snapshot = this->_rollback->checksumState(tick);
+
+	if (!snapshot) {
+		game->logger.error("No retained state for desync tick " + std::to_string(tick));
+		return;
+	}
+	this->_writeSnapshot(*snapshot, "desync-" + std::to_string(tick));
+}
+
 void NetworkInGame::_leaveMatch()
 {
 	std::string message = this->_netError;
@@ -170,6 +193,17 @@ void NetworkInGame::_startRollback()
 	}
 	this->_sim = std::make_unique<Netplay::GameManagerSimulation>(*game->game, count);
 	this->_rollback = std::make_unique<Netplay::RollbackMachine>(*this->_sim, *this->_net, inputs, this->_net->localIndex(), delay, tickUs);
+	this->_feedId = game->lobby->startedGameId();
+	if (this->_feedId != 0) {
+		Netplay::SpectatorFeed &feed = game->lobby->spectatorFeed();
+
+		feed.addGame(this->_feedId, static_cast<uint8_t>(count));
+		feed.setStateProvider(this->_feedId, [this] { return this->_rollback->confirmedState(); });
+		this->_rollback->onConfirmed = [this](uint64_t tick, const std::vector<std::vector<ReplayAction>> &actions, uint64_t checksum) {
+			assert_exp(tick <= UINT32_MAX);
+			game->lobby->spectatorFeed().addTick(this->_feedId, static_cast<uint32_t>(tick), actions, checksum);
+		};
+	}
 	this->_waitLabel->setVisible(false);
 	game->logger.info(
 		"Match running, input delay " + std::to_string(delay) + " ticks, speed " +

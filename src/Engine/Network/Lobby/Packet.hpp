@@ -36,6 +36,7 @@ namespace ProtoLobby
 		OPCODE_FORWARD,
 		OPCODE_CANDIDATES,
 		OPCODE_PEER_CANDIDATES,
+		OPCODE_SPECTATE,
 		OPCODE_COUNT
 	};
 
@@ -232,13 +233,14 @@ namespace ProtoLobby
 	private:
 		Opcode opcode;
 
-		PacketGameStart(const GameStartParams &params, bool spectator);
+		PacketGameStart(const GameStartParams &params, bool spectator, uint32_t gameId);
 	public:
 		bool spectator;
+		uint32_t gameId;
 		PackedGameStartParams startParams;
 
 		//! Full start packet. A start *request* from the admin is the opcode alone (see hasValidSize and PacketGameStartRequest).
-		static std::shared_ptr<PacketGameStart> create(const GameStartParams &params, bool spectator);
+		static std::shared_ptr<PacketGameStart> create(const GameStartParams &params, bool spectator, uint32_t gameId);
 		[[nodiscard]] bool validSize(size_t size) const;
 		[[nodiscard]] size_t packetSize() const;
 		[[nodiscard]] bool isRequest(size_t size) const;
@@ -314,6 +316,19 @@ namespace ProtoLobby
 		static std::shared_ptr<PacketForward> create(uint8_t player, const void *data, size_t size);
 	};
 
+	//! Tells a spectator which player is serving the confirmed inputs for this match.
+	struct PacketSpectate {
+	private:
+		Opcode opcode;
+
+	public:
+		uint32_t gameId;
+		uint8_t source;
+
+		PacketSpectate(uint32_t gameId, uint8_t source);
+		[[nodiscard]] std::string toString() const;
+	};
+
 
 	union Packet {
 		Opcode opcode;
@@ -331,6 +346,7 @@ namespace ProtoLobby
 		PacketForward forward;
 		PacketCandidates candidates;
 		PacketPeerCandidates peerCandidates;
+		PacketSpectate spectate;
 
 		[[nodiscard]] std::string toString() const;
 	};

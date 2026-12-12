@@ -44,7 +44,10 @@ protected:
 	void _captureCrashState();
 	void _retractCrashState();
 	void _writeState();
+	//! Writes `saves/<stem>.state` from `snapshot`, which is the simulation at the tick stored on it.
+	void _writeSnapshot(const GameManager::GameStateSnapshot &snapshot, const std::string &stem);
 	[[nodiscard]] SaveStateFile _makeStateFile() const;
+	[[nodiscard]] SaveStateFile _makeStateFile(const GameManager::GameStateSnapshot &snapshot) const;
 
 	InGame(GameStartParams params, std::function<void (const std::string &)> &cb, const GameManager::UIFactory &factory, bool saveReplays, bool spawnStartingObjects = true);
 	InGame(GameStartParams params, std::shared_ptr<const SaveStateFile> state, std::function<void (const std::string &)> &cb);

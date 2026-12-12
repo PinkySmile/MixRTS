@@ -142,6 +142,24 @@ namespace ProtoGame
 		return "TIME_SYNC tick=" + std::to_string(this->tick) + " diffUs=" + std::to_string(this->diffUs);
 	}
 
+	std::string PacketReplayRequest::toString() const
+	{
+		return "REPLAY_REQUEST game=" + std::to_string(this->gameId) + " from=" + std::to_string(this->firstTick) +
+			" state=" + std::to_string(this->allowState);
+	}
+
+	std::string PacketReplay::toString() const
+	{
+		return "REPLAY game=" + std::to_string(this->gameId) + " from=" + std::to_string(this->firstTick) +
+			" ticks=" + std::to_string(this->tickCount) + " done=" + std::to_string(this->done);
+	}
+
+	std::string PacketReplayState::toString() const
+	{
+		return "REPLAY_STATE game=" + std::to_string(this->gameId) + " tick=" + std::to_string(this->tick) +
+			" offset=" + std::to_string(this->offset) + "/" + std::to_string(this->totalSize);
+	}
+
 	std::string Packet::toString() const
 	{
 		switch (this->opcode) {
@@ -161,6 +179,12 @@ namespace ProtoGame
 			return this->quitAck.toString();
 		case OPCODE_TIME_SYNC:
 			return this->timeSync.toString();
+		case OPCODE_REPLAY_REQUEST:
+			return this->replayRequest.toString();
+		case OPCODE_REPLAY:
+			return this->replay.toString();
+		case OPCODE_REPLAY_STATE:
+			return this->replayState.toString();
 		default:
 			return "GAME opcode " + std::to_string(this->opcode);
 		}
@@ -189,6 +213,43 @@ namespace ProtoGame
 		return offset == size;
 	}
 
+	static bool replayValid(const PacketReplay &packet, size_t size)
+	{
+		if (size < sizeof(PacketReplay))
+			return false;
+
+		size_t offset = sizeof(PacketReplay) + static_cast<size_t>(packet.checksumCount) * sizeof(SyncSlot);
+
+		if (offset > size)
+			return false;
+		for (uint16_t tick = 0; tick < packet.tickCount; tick++) {
+			for (uint8_t player = 0; player < packet.playerCount; player++) {
+				if (offset + 2 > size)
+					return false;
+
+				uint16_t blob = readU16(reinterpret_cast<const char *>(&packet) + offset);
+
+				offset += 2;
+				if (offset + blob > size)
+					return false;
+				offset += blob;
+			}
+		}
+		return offset == size;
+	}
+
+	static bool replayStateValid(const PacketReplayState &packet, size_t size)
+	{
+		if (size < sizeof(PacketReplayState))
+			return false;
+
+		size_t bytes = size - sizeof(PacketReplayState);
+
+		if (bytes > packet.totalSize || packet.offset > packet.totalSize)
+			return false;
+		return packet.offset + bytes <= packet.totalSize;
+	}
+
 	bool hasValidSize(const Packet &packet, size_t size)
 	{
 		switch (packet.opcode) {
@@ -208,6 +269,12 @@ namespace ProtoGame
 			return size == sizeof(PacketGameQuitAck);
 		case OPCODE_TIME_SYNC:
 			return size == sizeof(PacketTimeSync);
+		case OPCODE_REPLAY_REQUEST:
+			return size == sizeof(PacketReplayRequest);
+		case OPCODE_REPLAY:
+			return replayValid(packet.replay, size);
+		case OPCODE_REPLAY_STATE:
+			return replayStateValid(packet.replayState, size);
 		default:
 			return false;
 		}

@@ -517,3 +517,57 @@ TEST_F(RollbackGameTest, SyncTestAgreesWithItself)
 		ASSERT_EQ(machine.syncTestUpdate(), Netplay::RollbackMachine::UpdateStatus::Ok);
 	EXPECT_EQ(this->manager->getTick(), 100u);
 }
+
+TEST(RollbackMachineTest, ConfirmedCallbackIsOncePerTickInOrder)
+{
+	Match match;
+	std::vector<uint64_t> seen;
+
+	match.machine.onConfirmed = [&](uint64_t tick, const std::vector<std::vector<ReplayAction>> &actions, uint64_t) {
+		seen.push_back(tick);
+		EXPECT_EQ(actions.size(), 2u);
+	};
+	ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_TRUE(seen.empty());
+	for (int i = 0; i < 30; i++)
+		match.remote.queued.push_back({});
+	ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	ASSERT_FALSE(seen.empty());
+	EXPECT_EQ(seen.front(), 1u);
+	ASSERT_EQ(match.machine.update(500000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	ASSERT_EQ(seen.size(), match.sim.tick());
+	for (size_t i = 0; i < seen.size(); i++)
+		EXPECT_EQ(seen[i], static_cast<uint64_t>(i + 1));
+
+	const GameManager::GameStateSnapshot *state = match.machine.confirmedState();
+
+	ASSERT_NE(state, nullptr);
+	EXPECT_EQ(state->tick, match.sim.tick());
+}
+
+TEST(RollbackMachineTest, ChecksumStateIsKeptAfterTheTickLeavesTheBuffer)
+{
+	Match match;
+
+	for (int i = 0; i < 45; i++)
+		match.remote.queued.push_back({});
+	ASSERT_EQ(match.machine.update(45 * 50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	ASSERT_GE(match.sim.tick(), 40u);
+	EXPECT_EQ(match.machine.checksumState(19), nullptr);
+
+	const GameManager::GameStateSnapshot *at20 = match.machine.checksumState(20);
+
+	ASSERT_NE(at20, nullptr);
+	EXPECT_EQ(at20->tick, 20u);
+
+	bool found = false;
+
+	for (const auto &[tick, checksum] : match.net.checksums) {
+		if (tick != 20)
+			continue;
+		EXPECT_EQ(at20->checksum, checksum);
+		found = true;
+	}
+	EXPECT_TRUE(found);
+	EXPECT_LT(match.machine.getBufferSize(), 20u);
+}

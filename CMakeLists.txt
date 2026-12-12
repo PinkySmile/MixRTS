@@ -232,6 +232,10 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Network/Game/GameManagerSimulation.hpp
 	src/Engine/Network/RollbackMachine.cpp
 	src/Engine/Network/RollbackMachine.hpp
+	src/Engine/Network/Spectator/SpectatorFeed.cpp
+	src/Engine/Network/Spectator/SpectatorFeed.hpp
+	src/Engine/Network/Spectator/SpectatorClient.cpp
+	src/Engine/Network/Spectator/SpectatorClient.hpp
 	src/Engine/Network/Inputs/ITickInput.hpp
 	src/Engine/Network/Inputs/LocalInput.cpp
 	src/Engine/Network/Inputs/LocalInput.hpp
@@ -403,6 +407,10 @@ add_executable(
 	${EXTRA_SOURCES}
 	src/Game/Scenes/NetworkInGame.cpp
 	src/Game/Scenes/NetworkInGame.hpp
+	src/Game/Scenes/SpectatorInGame.cpp
+	src/Game/Scenes/SpectatorInGame.hpp
+	src/Game/Scenes/SyncTestInGame.cpp
+	src/Game/Scenes/SyncTestInGame.hpp
 )
 target_link_libraries(MixRTS MixRTS_Core)
 add_custom_command(TARGET MixRTS POST_BUILD COMMAND cmake -E copy_directory_if_different "${CMAKE_SOURCE_DIR}/assets" "${CMAKE_BINARY_DIR}/assets")
@@ -459,6 +467,7 @@ if (NOT NO_TEST)
 		tests/RollbackTests.cpp
 		tests/GameNetTests.cpp
 		tests/TransportTests.cpp
+		tests/SpectatorTests.cpp
 		tests/main.cpp
 	)
 	target_compile_definitions(MixRTS-tests PRIVATE MOCK)

@@ -17,6 +17,7 @@
 #include <SFML/System/Clock.hpp>
 #include "Assets.hpp"
 #include "Connection.hpp"
+#include "Network/Spectator/SpectatorFeed.hpp"
 #include "Network/Transport/ForwardTransport.hpp"
 #include "Network/Transport/PeerLink.hpp"
 #include "Network/Transport/UdpHub.hpp"
@@ -65,6 +66,9 @@ namespace Lobby {
 		[[nodiscard]] const std::map<uint8_t, LobbyPlayer> &players() const;
 		[[nodiscard]] GameStartArgs lobby() const;
 		[[nodiscard]] const std::optional<GameStartParams> &startedGame() const;
+		[[nodiscard]] uint32_t startedGameId() const;
+		[[nodiscard]] std::optional<uint8_t> spectateSource() const;
+		Netplay::SpectatorFeed &spectatorFeed();
 		[[nodiscard]] bool hasIpv6() const;
 
 	protected:
@@ -78,6 +82,7 @@ namespace Lobby {
 		void _handlePacket(Remote &remote, ProtoLobby::PacketSettingChange &packet, size_t size);
 		void _handlePacket(Remote &remote, ProtoLobby::PacketForward &packet, size_t size);
 		void _handlePacket(Remote &remote, ProtoLobby::PacketGameStart &packet, size_t size);
+		void _handlePacket(Remote &remote, ProtoLobby::PacketSpectate &packet, size_t size);
 		void _handlePacket(Remote &remote, ProtoLobby::Packet &packet, size_t size) override;
 
 	private:
@@ -93,6 +98,9 @@ namespace Lobby {
 		std::map<uint8_t, LobbyPlayer> _players;
 		std::vector<uint8_t> _order;
 		std::optional<GameStartParams> _startedGame;
+		uint32_t _startedGameId = 0;
+		std::optional<uint8_t> _spectateSource;
+		Netplay::SpectatorFeed _feed;
 		std::map<uint8_t, std::shared_ptr<ForwardTransport>> _forwards;
 		std::map<uint8_t, std::shared_ptr<Netplay::PeerLink>> _links;
 		std::map<uint32_t, uint8_t> _linkMagic;

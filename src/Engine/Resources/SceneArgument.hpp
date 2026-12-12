@@ -81,7 +81,8 @@ struct ReplayArguments : public SceneArguments {
 	ReplayData replay;
 };
 struct SpectatorArguments : public SceneArguments {
-	class SpectatorConnection *connection;
+	GameStartParams startParams;
+	uint32_t gameId = 0;
 };
 
 

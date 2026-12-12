@@ -312,11 +312,10 @@ void GameManager::loadState(StateReader &in)
 
 	for (const Header &header : headers)
 		wanted.insert(header.index);
-	for (auto &object : this->_liveObjects)
-		if (object->_initGrid) {
-			object->_applyGridFootprint(-1);
-			object->_initGrid = false;
-		}
+	// Removing footprints from the live objects misses any cell whose occupant no longer
+	// reports the same solidity or altitude as when it was added. Reloading again would
+	// stack another copy, and the free-unit counter overflows within a few rollbacks.
+	this->_resetOccupancy();
 	this->_renderObjects.clear();
 	for (auto it = this->_liveObjects.begin(); it != this->_liveObjects.end(); ) {
 		uint32_t index = (*it)->index;
@@ -434,6 +433,38 @@ void GameManager::loadState(StateReader &in)
 				this->_players[i].uiState.selectedObjects.insert(it->second);
 		}
 		this->_players[i].getCombinedUI().onStateRestored();
+	}
+}
+
+void GameManager::_resetOccupancy()
+{
+	auto clearSpaces = [](std::vector<std::vector<uint8_t>> &rows) {
+		for (auto &row : rows)
+			std::fill(row.begin(), row.end(), 0);
+	};
+	auto resetTiles = [&](PathFindingGrid &grid, const std::vector<uint32_t> &terrain) {
+		assert_eq(grid.grid.size(), terrain.size());
+		for (size_t i = 0; i < grid.grid.size(); i++)
+			grid.grid[i] = terrain[i] & GRIDMASK_PATHFINDING;
+		clearSpaces(grid.usedSpaces);
+		grid.textureOutOfSync = true;
+	};
+
+	resetTiles(this->_map.grid.pathFindingGrid, this->_map.grid.grid);
+	assert_exp(this->_map.grid.tileSize.x != 0 && this->_map.grid.tileSize.y != 0);
+	for (size_t i = 0; i < this->_map.pathFindingGrid.grid.size(); i++) {
+		size_t x = i % this->_map.pathFindingGrid.gridSize.x / this->_map.grid.tileSize.x;
+		size_t y = i / this->_map.pathFindingGrid.gridSize.x / this->_map.grid.tileSize.y;
+
+		this->_map.pathFindingGrid.grid[i] = this->_map.grid.grid[x + y * this->_map.grid.gridSize.x] & GRIDMASK_PATHFINDING;
+	}
+	clearSpaces(this->_map.pathFindingGrid.usedSpaces);
+	this->_map.pathFindingGrid.textureOutOfSync = true;
+	clearSpaces(this->_map.usedSpaces);
+	clearSpaces(this->_map.grid.placementGrid);
+	for (MapState &state : this->_mapStates) {
+		resetTiles(state.pathFindingGrid, state.grid);
+		clearSpaces(state.placementGrid);
 	}
 }
 

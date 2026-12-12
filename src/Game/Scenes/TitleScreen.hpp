@@ -41,10 +41,10 @@ private:
 	void _initTitle();
 	void _initLobby();
 	void _initMapSelect();
-	void _openReplayDialog();
+	void _openReplayDialog(const std::string &scene);
 	void _openColorWindow(size_t i);
 	void _updateImage();
-	void _loadReplay(const std::filesystem::path &path);
+	void _loadReplay(const std::filesystem::path &path, const std::string &scene);
 	void _openLoadDialog();
 	void _loadState(const std::filesystem::path &path);
 	void _updateMapLobby(

@@ -20,7 +20,9 @@
 #include "Network/Lobby/Assets.hpp"
 #include "Network/Lobby/ClientConnection.hpp"
 #include "Network/Lobby/ServerConnection.hpp"
+#include "Network/Spectator/SpectatorClient.hpp"
 #include "Network/Transport/TCPTransport.hpp"
+#include "UI/UI.hpp"
 #include "version.h"
 
 namespace {
@@ -515,4 +517,92 @@ TEST_F(LobbyTest, LocalhostOpensDirectV6)
 	ASSERT_TRUE(pump(server, {&alice, &bob}, [&] {
 		return toBob->alive(Netplay::PeerLink::Kind::P2P6) && toAlice->alive(Netplay::PeerLink::Kind::P2P6);
 	}));
+}
+
+TEST_F(LobbyTest, SpectatorFollowsTheFirstPlayerThenIsPromoted)
+{
+	Lobby::ServerConnection server;
+	Lobby::ClientConnection admin;
+	Lobby::ClientConnection other;
+	Lobby::ClientConnection spectator;
+	std::string map = mapForPlayers(2);
+	std::vector<Lobby::ClientConnection *> clients;
+
+	ASSERT_FALSE(map.empty());
+	server.host(sf::Socket::AnyPort);
+	ASSERT_TRUE(connectAndJoin(server, clients, admin, "Ada", HSLColor{10, 20, 30}));
+	ASSERT_TRUE(connectAndJoin(server, clients, other, "Bea", HSLColor{40, 50, 60}));
+	admin.changeSettings(map, LobbySettings{1.f, false, false});
+	ASSERT_TRUE(pump(server, {&admin, &other}, [&] { return other.lobby().map == map; }));
+	admin.requestStart();
+	ASSERT_TRUE(pump(server, {&admin, &other}, [&] { return admin.startedGame() && other.startedGame(); }));
+	spectator.connect(sf::IpAddress::LocalHost, server.getPort(), "Cyd", HSLColor{7, 8, 9});
+	ASSERT_TRUE(pump(server, {&admin, &other, &spectator}, [&] { return spectator.spectating() && spectator.spectateSource(); }));
+	EXPECT_FALSE(spectator.hasJoined());
+	EXPECT_EQ(*spectator.spectateSource(), admin.myId());
+	EXPECT_EQ(spectator.startedGameId(), admin.startedGameId());
+	EXPECT_NE(admin.startedGameId(), 0u);
+
+	admin.spectatorFeed().addGame(admin.startedGameId(), 1);
+	admin.spectatorFeed().addTick(admin.startedGameId(), 1, {{UI::SurrenderEvent{true}}}, 99);
+
+	Netplay::SpectatorClient viewer;
+
+	viewer.open(spectator, *spectator.spectateSource(), spectator.startedGameId());
+	ASSERT_TRUE(pump(server, {&admin, &other, &spectator}, [&] {
+		viewer.update();
+		return viewer.buffered() > 0;
+	}));
+
+	std::vector<std::vector<ReplayAction>> actions;
+
+	ASSERT_TRUE(viewer.next(actions));
+	ASSERT_EQ(actions.size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<UI::SurrenderEvent>(actions[0][0]));
+	admin.notifyGameEnd();
+	ASSERT_TRUE(pump(server, {&admin, &other, &spectator}, [&] {
+		return spectator.spectateSource() && *spectator.spectateSource() == other.myId();
+	}));
+	other.notifyGameEnd();
+	ASSERT_TRUE(pump(server, {&admin, &other, &spectator}, [&] {
+		return spectator.hasJoined() && !spectator.spectating();
+	}));
+	ASSERT_TRUE(spectator.players().contains(spectator.myId()));
+	EXPECT_EQ(spectator.players().at(spectator.myId()).name, "Cyd");
+}
+
+TEST_F(LobbyTest, SpectatorToSpectatorForwardIsRejected)
+{
+	Lobby::ServerConnection server;
+	Lobby::ClientConnection admin;
+	Lobby::ClientConnection other;
+	Lobby::ClientConnection first;
+	Lobby::ClientConnection second;
+	std::string map = mapForPlayers(2);
+	std::vector<Lobby::ClientConnection *> clients;
+
+	ASSERT_FALSE(map.empty());
+	server.host(sf::Socket::AnyPort);
+	ASSERT_TRUE(connectAndJoin(server, clients, admin, "Ada", HSLColor{10, 20, 30}));
+	ASSERT_TRUE(connectAndJoin(server, clients, other, "Bea", HSLColor{40, 50, 60}));
+	admin.changeSettings(map, LobbySettings{1.f, false, false});
+	ASSERT_TRUE(pump(server, {&admin, &other}, [&] { return other.lobby().map == map; }));
+	admin.requestStart();
+	ASSERT_TRUE(pump(server, {&admin, &other}, [&] { return admin.startedGame() && other.startedGame(); }));
+	first.connect(sf::IpAddress::LocalHost, server.getPort(), "Cyd", HSLColor{7, 8, 9});
+	second.connect(sf::IpAddress::LocalHost, server.getPort(), "Dee", HSLColor{11, 12, 13});
+	ASSERT_TRUE(pump(server, {&admin, &other, &first, &second}, [&] { return first.spectating() && second.spectating(); }));
+	ASSERT_EQ(admin.myId(), 1u);
+	ASSERT_EQ(other.myId(), 2u);
+
+	auto dropped = second.openForward(3);
+
+	first.openForward(4)->send("nope", 4);
+	for (int i = 0; i < 30; i++) {
+		server.update();
+		first.update();
+		second.update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	EXPECT_TRUE(dropped->queue.empty());
 }

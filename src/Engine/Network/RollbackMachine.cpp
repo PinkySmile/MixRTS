@@ -18,6 +18,9 @@ namespace Netplay
 				return -limit;
 			return value;
 		}
+
+		//! Long enough for a late SYNC_TEST. Older checksum ticks are dropped.
+		constexpr size_t CHECKSUM_STATES_KEPT = 16;
 	}
 
 	RollbackMachine::RollbackMachine(
@@ -95,20 +98,56 @@ namespace Netplay
 		data.inputs[player].predicted = false;
 	}
 
-	void RollbackMachine::_noteConfirmed(RollbackData &data)
+	void RollbackMachine::_logConfirmed()
 	{
-		if (data.logged)
+		// Predicted ticks are always a suffix, so the front of the buffer is the tick order.
+		auto last = this->_savedData.end();
+
+		for (auto it = this->_savedData.begin(); it != this->_savedData.end(); ++it) {
+			bool predicted = false;
+
+			for (const InputData &input : it->inputs)
+				predicted |= input.predicted;
+			if (predicted)
+				break;
+			last = it;
+			if (it->logged)
+				continue;
+			it->logged = true;
+			assert_exp(it->tick <= UINT32_MAX);
+
+			std::vector<std::vector<ReplayAction>> actions;
+
+			actions.reserve(it->inputs.size());
+			for (size_t player = 0; player < it->inputs.size(); player++) {
+				actions.push_back(it->inputs[player].actions);
+				for (const ReplayAction &action : it->inputs[player].actions)
+					this->_log[player].push_back(RecordedAction{static_cast<uint32_t>(it->tick), action});
+			}
+			if (it->tick % CHECKSUM_INTERVAL == 0) {
+				const GameManager::GameStateSnapshot *after = this->_stateAfter(it);
+
+				assert_msg(after, "Confirmed tick " + std::to_string(it->tick) + " has no after-step snapshot");
+				assert_eq(after->tick, it->tick);
+				this->_checksumStates[static_cast<uint32_t>(it->tick)] = *after;
+				while (this->_checksumStates.size() > CHECKSUM_STATES_KEPT)
+					this->_checksumStates.erase(this->_checksumStates.begin());
+				this->_net.reportChecksum(static_cast<uint32_t>(it->tick), it->checksum);
+			}
+			if (this->onConfirmed)
+				this->onConfirmed(it->tick, actions, it->checksum);
+		}
+		if (last == this->_savedData.end())
 			return;
-		for (const InputData &input : data.inputs)
-			if (input.predicted)
-				return;
-		data.logged = true;
-		assert_exp(data.tick <= UINT32_MAX);
-		for (size_t player = 0; player < data.inputs.size(); player++)
-			for (const ReplayAction &action : data.inputs[player].actions)
-				this->_log[player].push_back(RecordedAction{static_cast<uint32_t>(data.tick), action});
-		if (data.tick % CHECKSUM_INTERVAL == 0)
-			this->_net.reportChecksum(static_cast<uint32_t>(data.tick), data.checksum);
+
+		auto next = std::next(last);
+
+		// The next entry was saved before it stepped, so it is this tick's result.
+		// The newest tick has no follower: its result is the last snapshot applied.
+		if (next != this->_savedData.end())
+			this->_confirmedSnapshot = next->state;
+		else
+			this->_confirmedSnapshot = this->_lastApplied;
 	}
 
 	bool RollbackMachine::_apply(RollbackData &data)
@@ -125,7 +164,7 @@ namespace Netplay
 		this->_sim.save(after);
 		data.tick = after.tick;
 		data.checksum = after.checksum;
-		this->_noteConfirmed(data);
+		this->_lastApplied = std::move(after);
 		return !this->_sim.finished();
 	}
 
@@ -200,8 +239,21 @@ namespace Netplay
 		return true;
 	}
 
+	const GameManager::GameStateSnapshot *RollbackMachine::_stateAfter(std::list<RollbackData>::iterator it)
+	{
+		auto next = std::next(it);
+
+		// The next entry was saved before it stepped, so its snapshot is this tick's result.
+		if (next != this->_savedData.end() && next->state.tick == it->tick)
+			return &next->state;
+		if (this->_lastApplied && this->_lastApplied->tick == it->tick)
+			return &*this->_lastApplied;
+		return nullptr;
+	}
+
 	void RollbackMachine::_popConfirmed()
 	{
+		this->_logConfirmed();
 		while (this->_savedData.size() > 1) {
 			bool predicted = false;
 
@@ -313,8 +365,10 @@ namespace Netplay
 		while (this->_frameTimer >= this->_tickUs) {
 			if (this->_blocked())
 				return UpdateStatus::Ok;
-			if (!this->_checkPredictedInputs())
+			if (!this->_checkPredictedInputs()) {
+				this->_logConfirmed();
 				return UpdateStatus::GameEnded;
+			}
 			if (stepped) {
 				for (ITickInput *input : this->_inputs)
 					input->topUp();
@@ -339,6 +393,7 @@ namespace Netplay
 			this->_sim.save(data.state);
 			if (!this->_apply(data)) {
 				this->_savedData.push_back(std::move(data));
+				this->_logConfirmed();
 				return UpdateStatus::GameEnded;
 			}
 			this->_savedData.push_back(std::move(data));
@@ -408,6 +463,22 @@ namespace Netplay
 	std::vector<std::vector<RecordedAction>> RollbackMachine::confirmedLog() const
 	{
 		return this->_log;
+	}
+
+	const GameManager::GameStateSnapshot *RollbackMachine::confirmedState() const
+	{
+		if (!this->_confirmedSnapshot)
+			return nullptr;
+		return &*this->_confirmedSnapshot;
+	}
+
+	const GameManager::GameStateSnapshot *RollbackMachine::checksumState(uint32_t tick) const
+	{
+		auto it = this->_checksumStates.find(tick);
+
+		if (it == this->_checksumStates.end())
+			return nullptr;
+		return &it->second;
 	}
 
 	std::pair<int64_t, int64_t> RollbackMachine::getLastDelayTimes() const

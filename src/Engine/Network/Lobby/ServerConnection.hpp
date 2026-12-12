@@ -12,7 +12,6 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 #include <SFML/Network/IpAddress.hpp>
 #include <SFML/Network/TcpListener.hpp>
@@ -64,10 +63,18 @@ namespace Lobby {
 		std::string _map;
 		LobbySettings _settings{1.f, false, false};
 		LobbyAssetChecksums _assets;
+		struct SpectatorRecord {
+			std::string name;
+			HSLColor color;
+			std::unordered_map<std::string, uint32_t> maps;
+		};
+
 		std::map<uint8_t, PlayerRecord> _players;
 		std::vector<uint8_t> _order;
-		std::unordered_set<uint8_t> _spectators;
+		std::map<uint8_t, SpectatorRecord> _spectators;
 		GameStartParams _lastStart;
+		uint32_t _gameId = 0;
+		std::optional<uint8_t> _spectateSource;
 
 		struct UdpPlayer {
 			uint32_t magic = 0;
@@ -102,9 +109,14 @@ namespace Lobby {
 		std::string _defaultFaction() const;
 		bool _checksumsMatch(const ProtoLobby::PacketJoinRequest &packet, std::unordered_map<std::string, uint32_t> &clientMaps) const;
 		void _sendJoinAccept(Remote &remote);
+		void _admitPlayer(Remote &remote, const std::string &name, const HSLColor &color, std::unordered_map<std::string, uint32_t> maps);
 		void _startGame(Remote &remote, size_t size);
 		void _unlockIfDone();
 		void _promoteAdmin();
+		void _promoteSpectators();
+		[[nodiscard]] std::optional<uint8_t> _pickSpectatorSource() const;
+		void _sendSpectate(uint8_t spectatorId);
+		void _updateSpectatorSource();
 	};
 }
 

@@ -303,9 +303,8 @@ void InGame::_retractCrashAnchor()
 	this->_crashAnchorPublished = false;
 }
 
-SaveStateFile InGame::_makeStateFile() const
+SaveStateFile InGame::_makeStateFile(const GameManager::GameStateSnapshot &snapshot) const
 {
-	PROFILE_SCOPE("save_state");
 	SaveStateFile file;
 	auto &players = game->game->getPlayers();
 
@@ -316,8 +315,17 @@ SaveStateFile InGame::_makeStateFile() const
 	file.zoom = game->game->getCameraZoom();
 	for (const auto &player : this->_startParams.players)
 		file.factionCrcs.push_back(this->_factionCrcs.at(player.faction));
-	game->game->saveState(file.snapshot);
+	file.snapshot = snapshot;
 	return file;
+}
+
+SaveStateFile InGame::_makeStateFile() const
+{
+	PROFILE_SCOPE("save_state");
+	GameManager::GameStateSnapshot snapshot;
+
+	game->game->saveState(snapshot);
+	return this->_makeStateFile(snapshot);
 }
 
 void InGame::_captureCrashState()
@@ -372,22 +380,36 @@ void InGame::saveCrashState(const std::filesystem::path &dir)
 	}
 }
 
-void InGame::_writeState()
+void InGame::_writeSnapshot(const GameManager::GameStateSnapshot &snapshot, const std::string &stem)
 {
 	try {
-		std::filesystem::path dir = "saves";
+		std::filesystem::path dir = game->data / "saves";
 
 		std::filesystem::create_directories(dir);
 
-		SaveStateFile file = this->_makeStateFile();
-		std::string stamp = replayTimestamp();
-		std::filesystem::path path = dir / (stamp.substr(0, 10) + "_" + stamp.substr(11) + ".state");
+		SaveStateFile file = this->_makeStateFile(snapshot);
+		std::filesystem::path path = dir / (stem + ".state");
 		int suffix = 1;
 
 		while (std::filesystem::exists(path))
-			path = dir / (stamp.substr(0, 10) + "_" + stamp.substr(11) + "-" + std::to_string(suffix++) + ".state");
+			path = dir / (stem + "-" + std::to_string(suffix++) + ".state");
 		file.save(path);
 		game->logger.info("Saved state to " + path.string());
+	} catch (const std::exception &e) {
+		game->logger.error(std::string("Failed to save state: ") + e.what());
+	}
+}
+
+void InGame::_writeState()
+{
+	try {
+		GameManager::GameStateSnapshot snapshot;
+
+		game->game->saveState(snapshot);
+
+		std::string stamp = replayTimestamp();
+
+		this->_writeSnapshot(snapshot, stamp.substr(0, 10) + "_" + stamp.substr(11));
 	} catch (const std::exception &e) {
 		game->logger.error(std::string("Failed to save state: ") + e.what());
 	}

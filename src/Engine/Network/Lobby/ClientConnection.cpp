@@ -34,6 +34,8 @@ namespace Lobby {
 		this->_players.clear();
 		this->_order.clear();
 		this->_startedGame.reset();
+		this->_startedGameId = 0;
+		this->_spectateSource.reset();
 		this->_forwards.clear();
 		this->_links.clear();
 		this->_linkMagic.clear();
@@ -311,6 +313,21 @@ namespace Lobby {
 		return this->_order;
 	}
 
+	uint32_t ClientConnection::startedGameId() const
+	{
+		return this->_startedGameId;
+	}
+
+	std::optional<uint8_t> ClientConnection::spectateSource() const
+	{
+		return this->_spectateSource;
+	}
+
+	Netplay::SpectatorFeed &ClientConnection::spectatorFeed()
+	{
+		return this->_feed;
+	}
+
 	std::shared_ptr<ForwardTransport> ClientConnection::openForward(uint8_t peerId)
 	{
 		auto transport = std::make_shared<ForwardTransport>([this, peerId](const void *data, size_t size) {
@@ -529,9 +546,23 @@ namespace Lobby {
 
 		if (link != this->_links.end())
 			link->second->receiveFrame(Netplay::PeerLink::Kind::TcpRelay, payload, payloadSize, nullptr, 0);
-		if (it == this->_forwards.end())
+		if (it != this->_forwards.end()) {
+			it->second->queue.emplace_back(payload, payload + payloadSize);
 			return;
-		it->second->queue.emplace_back(payload, payload + payloadSize);
+		}
+		if (link != this->_links.end())
+			return;
+
+		uint8_t spectatorId = packet.player;
+
+		this->_feed.receive(spectatorId, payload, payloadSize, [this, spectatorId](const void *data, size_t replySize) {
+			if (this->_remotes.empty())
+				return;
+
+			auto reply = ProtoLobby::PacketForward::create(spectatorId, data, replySize);
+
+			this->_send(this->_remote(), reply.get(), static_cast<uint32_t>(sizeof(ProtoLobby::PacketForward) + replySize));
+		});
 	}
 
 	void ClientConnection::_handlePacket(Remote &remote, ProtoLobby::PacketGameStart &start, size_t size)
@@ -553,10 +584,17 @@ namespace Lobby {
 					params.players[i].control = true;
 		}
 		this->_startedGame = params;
+		this->_startedGameId = start.gameId;
 		this->_spectating = start.spectator;
 		remote.connectPhase = CONNECTION_STATE_CONNECTED;
 		if (this->onGameStart)
 			this->onGameStart(params, start.spectator);
+	}
+
+	void ClientConnection::_handlePacket(Remote &, ProtoLobby::PacketSpectate &packet, size_t)
+	{
+		this->_spectateSource = packet.source;
+		this->_startedGameId = packet.gameId;
 	}
 
 	void ClientConnection::_handlePacket(Remote &remote, ProtoLobby::Packet &packet, size_t size)
@@ -584,6 +622,8 @@ namespace Lobby {
 			return this->_handlePacket(remote, packet.forward, size);
 		case ProtoLobby::OPCODE_GAME_START:
 			return this->_handlePacket(remote, packet.gameStart, size);
+		case ProtoLobby::OPCODE_SPECTATE:
+			return this->_handlePacket(remote, packet.spectate, size);
 		default:
 			return this->_unexpected(remote, packet.opcode, size);
 		}

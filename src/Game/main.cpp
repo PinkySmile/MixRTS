@@ -23,6 +23,8 @@
 #include "Debug/Profiler.hpp"
 #include "Scenes/InGame.hpp"
 #include "Scenes/ReplayInGame.hpp"
+#include "Scenes/SpectatorInGame.hpp"
+#include "Scenes/SyncTestInGame.hpp"
 #include "Scenes/LoadingScene.hpp"
 #include "Scenes/TitleScreen.hpp"
 #include "Network/Lobby/ServerConnection.hpp"
@@ -99,6 +101,8 @@ void registerScenes()
 	game->scene.registerScene("title_screen", TitleScreen::create, false);
 	game->scene.registerScene("in_game", InGame::create, hasLoading);
 	game->scene.registerScene("replay_in_game", ReplayInGame::create, hasLoading);
+	game->scene.registerScene("spectator_in_game", SpectatorInGame::create, hasLoading);
+	game->scene.registerScene("sync_test_in_game", SyncTestInGame::create, hasLoading);
 #ifdef LOADING_SCENE
 	game->scene.registerScene("loading", LoadingScene::create, false);
 #endif
@@ -166,6 +170,15 @@ void handleStart(Args &args)
 
 		targs->connect = {*ip, *args.lobbyConnectPort};
 		game->scene.switchScene("title_screen", targs);
+		return;
+	}
+	if (!args.syncTest.empty()) {
+		ReplayData replay = ReplayData::load(args.syncTest);
+		// TODO: Check CRCs before starting loading
+		auto sArgs = new ReplayArguments();
+
+		sArgs->replay = std::move(replay);
+		game->scene.switchScene("sync_test_in_game", sArgs);
 		return;
 	}
 	if (!args.replay.empty()) {

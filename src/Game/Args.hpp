@@ -19,6 +19,7 @@ struct Args {
 	float speed = 1;
 	std::string locale = "en";
 	std::string replay;
+	std::string syncTest;
 	std::string map;
 	std::vector<PlayerArg> players;
 	std::optional<unsigned short> lobbyServer;

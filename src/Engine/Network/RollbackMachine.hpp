@@ -8,8 +8,10 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <list>
 #include <map>
+#include <optional>
 #include <vector>
 #include <SFML/System/Clock.hpp>
 #include "Data/GameManager.hpp"
@@ -54,6 +56,15 @@ namespace Netplay
 		UpdateStatus syncTestUpdate();
 		[[nodiscard]] uint64_t simulatedTick() const;
 		[[nodiscard]] std::vector<std::vector<RecordedAction>> confirmedLog() const;
+		//! State after the last tick confirmed for every player. Null when nothing has been confirmed.
+		//! The tick on the snapshot is that confirmed tick. The bytes are the next entry's before-step
+		//! snapshot when one is buffered, which depends only on confirmed ticks.
+		[[nodiscard]] const GameManager::GameStateSnapshot *confirmedState() const;
+		//! After-step snapshot of a checksum tick (`tick % 20 == 0`). Kept after the tick leaves the
+		//! buffer so a later desync can still be written. Null once it has aged out, or for any other tick.
+		[[nodiscard]] const GameManager::GameStateSnapshot *checksumState(uint32_t tick) const;
+		//! Fired once per confirmed tick, in tick order, including a tick whose prediction was right.
+		std::function<void (uint64_t tick, const std::vector<std::vector<ReplayAction>> &actions, uint64_t checksum)> onConfirmed;
 		//! Latest sample, then the average, as (mine, opponent) for the peer we are slowing down for.
 		[[nodiscard]] std::pair<int64_t, int64_t> getLastDelayTimes() const;
 		[[nodiscard]] std::pair<int64_t, int64_t> getLastAvgDelayTimes() const;
@@ -85,8 +96,9 @@ namespace Netplay
 		bool _apply(RollbackData &data);
 		bool _checkPredictedInputs();
 		bool _blocked() const;
-		void _noteConfirmed(RollbackData &data);
+		void _logConfirmed();
 		void _popConfirmed();
+		[[nodiscard]] const GameManager::GameStateSnapshot *_stateAfter(std::list<RollbackData>::iterator it);
 		void _onInputReceived(size_t player, uint32_t index);
 		void _onTimeSync(size_t player, int64_t diffUs);
 		void _emitEarly(uint64_t tick);
@@ -106,6 +118,12 @@ namespace Netplay
 		std::list<RollbackData> _savedData;
 		std::map<size_t, PeerClock> _clocks;
 		std::vector<std::vector<RecordedAction>> _log;
+		//! After-step snapshot of the most recently applied tick. Replaced on every step.
+		std::optional<GameManager::GameStateSnapshot> _lastApplied;
+		//! After-step snapshot of the last tick confirmed for every player.
+		std::optional<GameManager::GameStateSnapshot> _confirmedSnapshot;
+		//! After-step snapshots of recent checksum ticks, oldest first.
+		std::map<uint32_t, GameManager::GameStateSnapshot> _checksumStates;
 	};
 }
 

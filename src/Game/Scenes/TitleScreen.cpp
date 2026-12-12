@@ -27,7 +27,11 @@
 static void startNetworkMatch(Lobby::ClientConnection &conn, const GameStartParams &params, bool spectator)
 {
 	if (spectator) {
-		game->logger.info("Spectator matches are not started yet");
+		auto *args = new SpectatorArguments();
+
+		args->startParams = params;
+		args->gameId = conn.startedGameId();
+		game->scene.switchScene("spectator_in_game", args);
 		return;
 	}
 
@@ -81,16 +85,21 @@ void TitleScreen::_initTitle()
 	auto load = this->_panel->get<tgui::Button>("Load");
 	auto settings = this->_panel->get<tgui::Button>("Settings");
 	auto debug = this->_panel->get<tgui::Button>("Debug");
+	auto syncTest = this->_panel->get<tgui::Button>("SyncTest");
 	auto quit = this->_panel->get<tgui::Button>("Quit");
 
 #ifndef _DEBUG
 	debug->setVisible(false);
+	syncTest->setVisible(false);
 #endif
 	play->onClick([] {
 
 	});
 	replay->onClick([this] {
-		this->_openReplayDialog();
+		this->_openReplayDialog("replay_in_game");
+	});
+	syncTest->onClick([this] {
+		this->_openReplayDialog("sync_test_in_game");
 	});
 	load->onClick([this] {
 		this->_openLoadDialog();
@@ -403,14 +412,14 @@ void TitleScreen::_initLobby()
 	this->_updateMapLobby(map, size, name, origin, author, objects, mapPanel->getSize());
 }
 
-void TitleScreen::_openReplayDialog()
+void TitleScreen::_openReplayDialog(const std::string &scene)
 {
 	auto window = openFileDialog("Open replay", game->data/ "replays");
 
 	window->setFileTypeFilters({ {"Replay file (*.replay)", {"*.replay"}}, {"All files", {}} }, 0);
-	window->onFileSelect([this](const std::vector<tgui::Filesystem::Path> &arr){
+	window->onFileSelect([this, scene](const std::vector<tgui::Filesystem::Path> &arr){
 		try {
-			this->_loadReplay(arr[0]);
+			this->_loadReplay(arr[0], scene);
 		} catch (std::exception &e) {
 			dispMsg(game->gui, "Replay loading failed", "This replay is invalid, corrupted or was created for a different version of the game: " + std::string(e.what()));
 		}
@@ -548,14 +557,14 @@ void TitleScreen::_loadState(const std::filesystem::path &path)
 	game->scene.switchScene("in_game", args);
 }
 
-void TitleScreen::_loadReplay(const std::filesystem::path &path)
+void TitleScreen::_loadReplay(const std::filesystem::path &path, const std::string &scene)
 {
 	ReplayData replay = ReplayData::load(path);
 	// TODO: Check CRCs before starting loading
 	auto args = new ReplayArguments();
 
 	args->replay = std::move(replay);
-	game->scene.switchScene("replay_in_game", args);
+	game->scene.switchScene(scene, args);
 }
 
 TitleScreen::TitleScreen(std::optional<std::string> message, std::optional<std::pair<sf::IpAddress, unsigned short>> connect)

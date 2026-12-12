@@ -373,6 +373,95 @@ namespace Lobby {
 		this->_send(remote, packet.get(), static_cast<uint32_t>(packet->packetSize()));
 	}
 
+	void ServerConnection::_admitPlayer(Remote &remote, const std::string &name, const HSLColor &color, std::unordered_map<std::string, uint32_t> maps)
+	{
+		PlayerRecord record;
+
+		record.id = remote.id;
+		record.name = name;
+		record.arg.faction = this->_defaultFaction();
+		record.arg.color = color;
+		record.arg.team = static_cast<char>(this->_order.size());
+		record.arg.control = true;
+		record.admin = this->_order.empty();
+		record.maps = std::move(maps);
+		if (record.admin)
+			this->_admin = record.id;
+		this->_order.push_back(record.id);
+		this->_players.emplace(record.id, record);
+		remote.connectPhase = CONNECTION_STATE_CONNECTED;
+		this->_sendJoinAccept(remote);
+		this->_sendUdpOpen(remote);
+		this->_refreshPairs(record.id);
+
+		ProtoLobby::PacketPlayerJoin joined(record.id, record.name, record.arg.color);
+
+		this->_broadcast(&joined, sizeof(joined), record.id);
+		this->_broadcastPlayer(record.id);
+	}
+
+	std::optional<uint8_t> ServerConnection::_pickSpectatorSource() const
+	{
+		for (uint8_t id : this->_order) {
+			const PlayerRecord &player = this->_players.at(id);
+
+			if (player.inGame && !player.gameEnded)
+				return id;
+		}
+		return std::nullopt;
+	}
+
+	void ServerConnection::_sendSpectate(uint8_t spectatorId)
+	{
+		std::optional<uint8_t> source = this->_pickSpectatorSource();
+
+		if (!source)
+			return;
+		this->_spectateSource = source;
+
+		ProtoLobby::PacketSpectate packet(this->_gameId, *source);
+		auto remote = this->_remotes.find(spectatorId);
+
+		if (remote == this->_remotes.end())
+			return;
+		this->_send(*remote->second, &packet, sizeof(packet));
+	}
+
+	void ServerConnection::_updateSpectatorSource()
+	{
+		std::optional<uint8_t> source = this->_pickSpectatorSource();
+
+		if (!source || source == this->_spectateSource)
+			return;
+		this->_spectateSource = source;
+
+		ProtoLobby::PacketSpectate packet(this->_gameId, *source);
+
+		for (const auto &[id, spectator] : this->_spectators) {
+			(void)spectator;
+
+			auto remote = this->_remotes.find(id);
+
+			if (remote == this->_remotes.end())
+				continue;
+			this->_send(*remote->second, &packet, sizeof(packet));
+		}
+	}
+
+	void ServerConnection::_promoteSpectators()
+	{
+		std::map<uint8_t, SpectatorRecord> spectators = std::move(this->_spectators);
+
+		this->_spectators.clear();
+		for (auto &[id, spectator] : spectators) {
+			auto remote = this->_remotes.find(id);
+
+			if (remote == this->_remotes.end())
+				continue;
+			this->_admitPlayer(*remote->second, spectator.name, spectator.color, std::move(spectator.maps));
+		}
+	}
+
 	void ServerConnection::_startGame(Remote &remote, size_t size)
 	{
 		if (this->_map.empty() || this->_order.empty())
@@ -405,8 +494,10 @@ namespace Lobby {
 		}
 		this->_gameRunning = true;
 		this->_lastStart = params;
+		this->_gameId++;
+		this->_spectateSource.reset();
 
-		std::shared_ptr<ProtoLobby::PacketGameStart> packet = ProtoLobby::PacketGameStart::create(params, false);
+		std::shared_ptr<ProtoLobby::PacketGameStart> packet = ProtoLobby::PacketGameStart::create(params, false, this->_gameId);
 
 		this->_broadcast(packet.get(), packet->packetSize());
 	}
@@ -418,10 +509,14 @@ namespace Lobby {
 		for (uint8_t id : this->_order) {
 			const PlayerRecord &player = this->_players.at(id);
 
-			if (player.inGame && !player.gameEnded)
+			if (player.inGame && !player.gameEnded) {
+				this->_updateSpectatorSource();
 				return;
+			}
 		}
 		this->_gameRunning = false;
+		this->_spectateSource.reset();
+		this->_promoteSpectators();
 		for (uint8_t id : this->_order) {
 			PlayerRecord &player = this->_players.at(id);
 
@@ -504,36 +599,18 @@ namespace Lobby {
 		if (!this->_checksumsMatch(packet, maps))
 			return this->_fail(remote, ProtoCommon::ERROR_ASSETS_MISMATCH, ProtoLobby::OPCODE_JOIN_REQUEST, size);
 		if (this->_gameRunning) {
-			std::shared_ptr<ProtoLobby::PacketGameStart> start = ProtoLobby::PacketGameStart::create(this->_lastStart, true);
+			std::shared_ptr<ProtoLobby::PacketGameStart> start = ProtoLobby::PacketGameStart::create(this->_lastStart, true, this->_gameId);
+			SpectatorRecord spectator;
 
+			spectator.name = name;
+			spectator.color = packet.color.get();
+			spectator.maps = std::move(maps);
 			remote.connectPhase = CONNECTION_STATE_CONNECTED;
-			this->_spectators.insert(remote.id);
-			return this->_send(remote, start.get(), static_cast<uint32_t>(start->packetSize()));
+			this->_spectators.emplace(remote.id, std::move(spectator));
+			this->_send(remote, start.get(), static_cast<uint32_t>(start->packetSize()));
+			return this->_sendSpectate(remote.id);
 		}
-
-		PlayerRecord record;
-
-		record.id = remote.id;
-		record.name = name;
-		record.arg.faction = this->_defaultFaction();
-		record.arg.color = packet.color.get();
-		record.arg.team = static_cast<char>(this->_order.size());
-		record.arg.control = true;
-		record.admin = this->_order.empty();
-		record.maps = std::move(maps);
-		if (record.admin)
-			this->_admin = record.id;
-		this->_order.push_back(record.id);
-		this->_players.emplace(record.id, record);
-		remote.connectPhase = CONNECTION_STATE_CONNECTED;
-		this->_sendJoinAccept(remote);
-		this->_sendUdpOpen(remote);
-		this->_refreshPairs(record.id);
-
-		ProtoLobby::PacketPlayerJoin joined(record.id, record.name, record.arg.color);
-
-		this->_broadcast(&joined, sizeof(joined), record.id);
-		return this->_broadcastPlayer(record.id);
+		return this->_admitPlayer(remote, name, packet.color.get(), std::move(maps));
 	}
 
 	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketPlayerUpdate &packet, size_t size)
@@ -630,13 +707,21 @@ namespace Lobby {
 
 	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketForward &packet, size_t size)
 	{
-		if (!this->_players.contains(remote.id) || size < sizeof(ProtoLobby::PacketForward))
+		if (size < sizeof(ProtoLobby::PacketForward))
 			return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_FORWARD, size);
 
 		uint8_t target = packet.player;
 		auto dest = this->_remotes.find(target);
+		bool senderPlayer = this->_players.contains(remote.id);
+		bool targetPlayer = this->_players.contains(target);
+		bool senderSpectator = this->_spectators.contains(remote.id);
+		bool targetSpectator = this->_spectators.contains(target);
+		bool targetInMatch = targetPlayer && this->_players.at(target).inGame;
+		bool players = senderPlayer && targetPlayer;
+		bool spectatorToPlayer = senderSpectator && targetInMatch;
+		bool playerToSpectator = senderPlayer && targetSpectator;
 
-		if (target == remote.id || !this->_players.contains(target) || dest == this->_remotes.end())
+		if (target == remote.id || dest == this->_remotes.end() || (!players && !spectatorToPlayer && !playerToSpectator))
 			return this->_error(remote, ProtoCommon::ERROR_INVALID_DATA, ProtoLobby::OPCODE_FORWARD, size);
 		packet.player = remote.id;
 		return this->_send(*dest->second, &packet, static_cast<uint32_t>(size));

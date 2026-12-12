@@ -55,6 +55,7 @@ bool Args::parse(int argc, char **argv)
 		{"preload", 'P'},
 		{"players", 'p'},
 		{"replay", 'r'},
+		{"sync-test", -7},
 		{"speed", 's'},
 		{"map", 'm'},
 		{"locale", 'l'},
@@ -106,6 +107,15 @@ bool Args::parse(int argc, char **argv)
 				return false;
 			}
 			this->replay = argv[i];
+			return true;
+		}},
+		{-7, [&argc, &argv, this](int &i) {
+			i++;
+			if (i == argc) {
+				fprintf(stderr, "Required param to --sync-test\n");
+				return false;
+			}
+			this->syncTest = argv[i];
 			return true;
 		}},
 		{'p', [&argc, &argv, this](int &i) {

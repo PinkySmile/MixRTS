@@ -26,11 +26,13 @@ private:
 	tgui::Label::Ptr _waitLabel;
 	bool _netEnded = false;
 	bool _netReadySent = false;
+	uint32_t _feedId = 0;
 	std::string _netError;
 
 	void _startRollback();
 	void _endNet();
 	void _leaveMatch();
+	void _saveDesyncState(uint32_t tick);
 	void _saveReplay(const std::filesystem::path &dir);
 
 public:
