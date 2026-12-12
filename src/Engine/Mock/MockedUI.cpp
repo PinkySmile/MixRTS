@@ -5,7 +5,7 @@
 #include "MockedUI.hpp"
 
 MockedUI::MockedUI(std::shared_ptr<UI> wrapped) :
-	UI(wrapped->getFaction(), wrapped->state, wrapped->manager, wrapped->ownerState, wrapped->map),
+	UI(wrapped->getFaction(), wrapped->state, wrapped->manager, wrapped->owner, wrapped->map),
 	orderQueue(this->_eventQueue),
 	_wrapped(std::move(wrapped))
 {

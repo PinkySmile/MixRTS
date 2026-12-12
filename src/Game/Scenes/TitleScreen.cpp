@@ -3,8 +3,8 @@
 //
 
 #include <TGUI/Widgets/Button.hpp>
+#include <SFML/Network/IpAddress.hpp>
 #include "TitleScreen.hpp"
-
 #include "../UI/ColorPlaneWidget.hpp"
 #include "../UI/ColorSliderWidget.hpp"
 #include "Data/Vector.hpp"
@@ -16,184 +16,64 @@
 #include "Data/Replay.hpp"
 #include "Data/SaveState.hpp"
 #include "Resources/Assert.hpp"
+#include "Data/Spawns.hpp"
 #include "Resources/Game.hpp"
 #include "UI/BaseUI.hpp"
+#include "Network/Game/Connection.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
 
 #define MAP_CHOOSE_SIZE 300
 
-void genSpawns(const std::vector<PlayerArg> &arg, GameStartParams &params)
+static void startNetworkMatch(Lobby::ClientConnection &conn, const GameStartParams &params, bool spectator)
 {
-	std::vector<size_t> array;
-	std::vector<char> teams;
-	MapInfo map;
-	bool hasOne = false;
+	if (spectator) {
+		auto *args = new SpectatorArguments();
 
-	map.load(params.map);
-	array.resize(arg.size(), SIZE_MAX);
-	teams.resize(arg.size(), 0);
-	for (size_t i = 0; i < arg.size(); i++) {
-		teams[i] = arg[i].team;
-		if (arg[i].spawnPoint) {
-			array[i] = 0;
-			hasOne = true;
-		}
-	}
-	if (!hasOne)
-		array[0] = random_distrib(game->random, 0, map.startAreas.size() - 1);
-	genSpawnsFurthest(arg.size(), array, teams, map.startAreas);
-	for (size_t i = 0; i < arg.size(); i++) {
-		auto &player = arg[i];
-
-		params.players.push_back(PlayerParams{
-			player.faction,
-			player.spawnPoint ? *player.spawnPoint : map.startAreas[array[i]].to<float>(),
-			player.color,
-			player.team,
-			player.control
-		});
-	}
-}
-
-void genSpawnsFurthest(size_t size, std::vector<size_t> &array, const std::vector<char> &teams, const std::vector<Vector2u> &areas)
-{
-	assert_exp(areas.size() >= size);
-	assert_exp(teams.size() >= size);
-
-	array.resize(size, SIZE_MAX);
-
-	// Collect players whose spawn locations need to be generated.
-	std::vector<size_t> toGenerate;
-
-	for (size_t i = 0; i < size; ++i)
-		if (array[i] == SIZE_MAX)
-			toGenerate.push_back(i);
-	if (toGenerate.empty())
+		args->startParams = params;
+		args->gameId = conn.startedGameId();
+		game->scene.switchScene("spectator_in_game", args);
 		return;
-
-	// Preserve existing fixed positions.
-	std::vector<size_t> availableAreas;
-
-	for (size_t i = 0; i < areas.size(); ++i) {
-		bool used = false;
-
-		for (size_t j = 0; j < size; ++j) {
-			if (array[j] == i) {
-				used = true;
-				break;
-			}
-		}
-
-		if (!used)
-			availableAreas.push_back(i);
 	}
 
-	const size_t count = toGenerate.size();
-	assert_exp(availableAreas.size() >= count);
-	double bestScore = -std::numeric_limits<double>::infinity();
-	std::vector<size_t> bestSub(count);
-	std::vector<size_t> currentSub(count);
+	const std::vector<uint8_t> &order = conn.playerOrder();
+	std::vector<Netplay::PeerEndpoint> peers;
+	size_t local = 0;
 
-	auto evaluate = [&]() -> double {
-		double score = 0.0;
+	for (size_t i = 0; i < order.size(); i++) {
+		if (order[i] == conn.myId())
+			local = i;
+		else
+			peers.push_back(Netplay::PeerEndpoint{order[i], i, conn.openPeerLink(order[i])});
+	}
 
-		// Evaluate distances between every pair of players.
-		for (size_t i = 0; i < size; ++i) {
-			size_t areaI = array[i];
+	auto net = std::make_shared<Netplay::Connection>(std::move(peers), local, params.settings.speed);
 
-			if (areaI == SIZE_MAX) {
-				auto it = std::find(toGenerate.begin(), toGenerate.end(), i);
-				size_t index = std::distance(toGenerate.begin(), it);
-
-				areaI = currentSub[index];
-			}
-
-			for (size_t j = i + 1; j < size; ++j) {
-				size_t areaJ = array[j];
-
-				if (areaJ == SIZE_MAX) {
-					auto it = std::find(
-						toGenerate.begin(), toGenerate.end(), j);
-
-					size_t index = std::distance(toGenerate.begin(), it);
-					areaJ = currentSub[index];
-				}
-
-				double dist = areas[areaI].distance2(areas[areaJ]);
-
-				if (teams[i] == teams[j]) {
-					// Teammates should be close.
-					score -= dist;
-				} else {
-					// Opponents should be far apart.
-					score += dist;
-				}
-			}
-		}
-
-		return score;
-	};
-	auto findBestCombination = [&](auto &self, size_t depth, size_t startIdx) -> void {
-		if (depth == count) {
-			double score = evaluate();
-
-			if (score > bestScore) {
-				bestScore = score;
-				bestSub = currentSub;
-			}
-			return;
-		}
-
-		for (size_t j = startIdx; j < availableAreas.size(); ++j) {
-			currentSub[depth] = availableAreas[j];
-			self(self, depth + 1, j + 1);
-		}
+	game->net = net;
+	conn.onPlayerLeft = [net](uint8_t id) {
+		net->peerLeft(id);
 	};
 
-	findBestCombination(findBestCombination, 0, 0);
-	for (size_t i = 0; i < count; ++i)
-		array[toGenerate[i]] = bestSub[i];
+	auto *args = new InGameArguments();
+
+	args->startParams = params;
+	for (size_t i = 0; i < args->startParams.players.size(); i++)
+		args->startParams.players[i].control = i == local;
+	args->net = std::move(net);
+	game->scene.switchScene("in_game", args);
 }
 
-void genSpawnsRandom(size_t size, std::vector<size_t> &array, const std::vector<char> &teams, const std::vector<Vector2u> &areas)
+void TitleScreen::_joinLobby(sf::IpAddress addr, unsigned short port)
 {
-	assert_exp(areas.size() >= size);
-	assert_exp(teams.size() >= size);
+	auto lobby = std::make_shared<Lobby::ClientConnection>();
 
-	array.resize(size, SIZE_MAX);
-
-	// Collect players whose spawn locations need to be generated.
-	std::vector<size_t> toGenerate;
-
-	for (size_t i = 0; i < size; ++i)
-		if (array[i] == SIZE_MAX)
-			toGenerate.push_back(i);
-	if (toGenerate.empty())
-		return;
-
-	// Preserve existing fixed positions.
-	std::vector<size_t> availableAreas;
-
-	for (size_t i = 0; i < areas.size(); ++i) {
-		bool used = false;
-
-		for (size_t j = 0; j < size; ++j) {
-			if (array[j] == i) {
-				used = true;
-				break;
-			}
-		}
-
-		if (!used)
-			availableAreas.push_back(i);
-	}
-
-	assert_exp(availableAreas.size() >= toGenerate.size());
-	for (size_t toGen : toGenerate) {
-		size_t index = random_distrib(game->random, 0, availableAreas.size() - 1);
-
-		array[toGen] = index;
-		availableAreas.erase(std::next(availableAreas.begin(), index));
-	}
+	this->_lobby = lobby;
+	game->lobby = lobby;
+	game->lobby->onGameStart = [lobby](const GameStartParams &params, bool spectator) {
+		startNetworkMatch(*lobby, params, spectator);
+	};
+	game->lobby->connect(addr, port, game->settings.playerName, game->settings.playerColor);
+	// TODO: Display "connecting" in UI
+	game->logger.info("Joining lobby " + addr.toString() + ":" + std::to_string(port) + " as " + game->settings.playerName);
 }
 
 void TitleScreen::_initTitle()
@@ -205,16 +85,21 @@ void TitleScreen::_initTitle()
 	auto load = this->_panel->get<tgui::Button>("Load");
 	auto settings = this->_panel->get<tgui::Button>("Settings");
 	auto debug = this->_panel->get<tgui::Button>("Debug");
+	auto syncTest = this->_panel->get<tgui::Button>("SyncTest");
 	auto quit = this->_panel->get<tgui::Button>("Quit");
 
 #ifndef _DEBUG
 	debug->setVisible(false);
+	syncTest->setVisible(false);
 #endif
 	play->onClick([] {
 
 	});
 	replay->onClick([this] {
-		this->_openReplayDialog();
+		this->_openReplayDialog("replay_in_game");
+	});
+	syncTest->onClick([this] {
+		this->_openReplayDialog("sync_test_in_game");
 	});
 	load->onClick([this] {
 		this->_openLoadDialog();
@@ -527,14 +412,14 @@ void TitleScreen::_initLobby()
 	this->_updateMapLobby(map, size, name, origin, author, objects, mapPanel->getSize());
 }
 
-void TitleScreen::_openReplayDialog()
+void TitleScreen::_openReplayDialog(const std::string &scene)
 {
 	auto window = openFileDialog("Open replay", game->data/ "replays");
 
 	window->setFileTypeFilters({ {"Replay file (*.replay)", {"*.replay"}}, {"All files", {}} }, 0);
-	window->onFileSelect([this](const std::vector<tgui::Filesystem::Path> &arr){
+	window->onFileSelect([this, scene](const std::vector<tgui::Filesystem::Path> &arr){
 		try {
-			this->_loadReplay(arr[0]);
+			this->_loadReplay(arr[0], scene);
 		} catch (std::exception &e) {
 			dispMsg(game->gui, "Replay loading failed", "This replay is invalid, corrupted or was created for a different version of the game: " + std::string(e.what()));
 		}
@@ -672,17 +557,17 @@ void TitleScreen::_loadState(const std::filesystem::path &path)
 	game->scene.switchScene("in_game", args);
 }
 
-void TitleScreen::_loadReplay(const std::filesystem::path &path)
+void TitleScreen::_loadReplay(const std::filesystem::path &path, const std::string &scene)
 {
 	ReplayData replay = ReplayData::load(path);
 	// TODO: Check CRCs before starting loading
 	auto args = new ReplayArguments();
 
 	args->replay = std::move(replay);
-	game->scene.switchScene("replay_in_game", args);
+	game->scene.switchScene(scene, args);
 }
 
-TitleScreen::TitleScreen(std::optional<std::string> message)
+TitleScreen::TitleScreen(std::optional<std::string> message, std::optional<std::pair<sf::IpAddress, unsigned short>> connect)
 {
 	this->_panel = tgui::Panel::create({"100%", "100%"});
 	this->_panel->getRenderer()->setBackgroundColor(tgui::Color::Black);
@@ -695,6 +580,8 @@ TitleScreen::TitleScreen(std::optional<std::string> message)
 		this->_initTitle();
 	if (message)
 		dispMsg(*this->_panel, "Error", *message);
+	if (connect)
+		this->_joinLobby(connect->first, connect->second);
 }
 
 TitleScreen::~TitleScreen() = default;
@@ -743,11 +630,9 @@ tgui::Panel::Ptr TitleScreen::getPanel() const
 
 TitleScreen *TitleScreen::create(SceneArguments *args)
 {
-	std::optional<std::string> message;
+	if (!args)
+		return new TitleScreen();
 
-	if (args) {
-		checked_cast(params, TitleScreenArguments, args);
-		message = std::move(params->message);
-	}
-	return new TitleScreen(std::move(message));
+	checked_cast(params, TitleScreenArguments, args);
+	return new TitleScreen(std::move(params->message), std::move(params->connect));
 }

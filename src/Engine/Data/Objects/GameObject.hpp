@@ -425,8 +425,8 @@ protected:
 	std::vector<unsigned char> _connectedSides;
 	unsigned _connectedMask = 0;
 	std::string _connectTo;
-	Vector2i _cachedDest;
-	double _cachedDist;
+	Vector2i _cachedDest{};
+	double _cachedDist = 0;
 	sf::Image _cachedDebug;
 	mutable sf::Texture _cachedDebugTex;
 	std::deque<Order> _orderQueue;
@@ -454,7 +454,7 @@ protected:
 	std::optional<Vector2i> _exitOffset;
 	Player *_originalOwner = nullptr;
 	unsigned _takeControlTime = 0;
-	unsigned _timeDecOnAtk;
+	unsigned _timeDecOnAtk = 0;
 	unsigned _resourceStorage = 0;
 	//! Facing, in radians. 0 points right and the angle grows counterclockwise, so -PI/2 points up.
 	float _facingAngle = -static_cast<float>(M_PI_2);

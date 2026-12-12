@@ -569,16 +569,18 @@ void Player::update()
 	}
 	if (this->state.producedPower < this->state.consumedPower)
 		this->playEVA(UI::EVA_LOW_POWER, EXPIRE_POWER, PRIORITY_POWER, COOLDOWN_POWER);
+	// OPTIMIZE: Compute lost when an object gets added/removed instead
 	this->_lost = !std::ranges::any_of(this->state.myObjects, [](const GameObject *object) {
 		return object->countsForGame();
 	});
 
-	if (
-		this->parent.getSettings().shortGame && !this->_lost && (
-			!std::ranges::any_of(this->state.myObjects, [](const GameObject *obj) { return obj->countsForShortGame(); }) ||
-			this->_surrendered
-		)
-	)
+	if (this->_lost)
+		return;
+
+	if (this->_surrendered || (
+		this->parent.getSettings().shortGame &&
+		!std::ranges::any_of(this->state.myObjects, [](const GameObject *obj) { return obj->countsForShortGame(); })
+	))
 		for (GameObject *obj : this->state.myObjects)
 			if (!obj->isDead() && obj->countsForGame())
 				obj->damage(obj->getHealth(), DMGTYPE_GENERIC);
@@ -819,7 +821,8 @@ void Player::_handleUiEvent(const UI::DeployUnitEvent &event)
 	}
 	obj->clearOrders();
 	obj->deploy();
-	obj->playDoSound();
+	if (this->_enabled)
+		obj->playDoSound();
 }
 
 void Player::_handleUiEvent(const UI::MoveUnitEvent &event)
@@ -831,7 +834,8 @@ void Player::_handleUiEvent(const UI::MoveUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->moveTo(event.position, MOVEREASON_MOVE_COMMAND);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -845,7 +849,8 @@ void Player::_handleUiEvent(const UI::HarvestUnitEvent &event)
 		obj->clearPrimaryDump();
 		obj->clearOrders();
 		obj->harvest(event.position, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -860,7 +865,8 @@ void Player::_handleUiEvent(const UI::DumpUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->dumpResourcesTo(hole, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -906,7 +912,8 @@ void Player::_handleUiEvent(const UI::AttackUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->attack(target, false, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 

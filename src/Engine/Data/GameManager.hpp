@@ -253,6 +253,8 @@ private:
 	void _onObjectSpawned(Vector2i pos, GameObject &obj);
 	void _modUnitInArea(const MapState::Quad &quad, LoadedMap &state, Vector2u tileSize, size_t player, char mod);
 	void _modUnitInArea(const MapState::Quad &quad, PathFindingGrid &state, Vector2u tileSize, pfGridType mask, size_t team, char mod, bool isStatic, bool crushable);
+	//! Drops every unit footprint. Terrain pass flags stay. loadState rebuilds footprints from the saved objects.
+	void _resetOccupancy();
 	void _pushOrder(GameObject &obj, const std::string &order);
 
 	void _recordWarheadHit(const Weapon *weapon, Vector2f position, unsigned damage, size_t owner);

@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include "ReplayInGame.hpp"
 #include "UI/CombinedUI.hpp"
+#include "UI/ReplayCombinedUI.hpp"
 #include "Resources/Assert.hpp"
 #include "Resources/Game.hpp"
 

@@ -1,0 +1,131 @@
+//
+// Created by PinkySmile on 29/11/2026.
+//
+
+#ifndef MIXRTS_ROLLBACKMACHINE_HPP
+#define MIXRTS_ROLLBACKMACHINE_HPP
+
+
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <list>
+#include <map>
+#include <optional>
+#include <vector>
+#include <SFML/System/Clock.hpp>
+#include "Data/GameManager.hpp"
+#include "Data/Replay.hpp"
+#include "Network/Game/IGameConnection.hpp"
+#include "Network/Inputs/ITickInput.hpp"
+
+namespace Netplay
+{
+	constexpr uint32_t MAX_ROLLBACK = 20;
+	constexpr uint32_t CHECKSUM_INTERVAL = 20;
+	constexpr int DIFF_TIME_NB_AVG = 10;
+
+	struct IRollbackSimulation {
+		virtual ~IRollbackSimulation() = default;
+		virtual uint64_t tick() const = 0;
+		virtual void save(GameManager::GameStateSnapshot &out) = 0;
+		virtual void load(const GameManager::GameStateSnapshot &snapshot) = 0;
+		virtual void step(const std::vector<std::vector<ReplayAction>> &inputs) = 0;
+		virtual bool finished() const = 0;
+	};
+
+	class MYDLL_API RollbackMachine {
+	public:
+		enum class UpdateStatus {
+			GameEnded,
+			Ok,
+			NoInputs
+		};
+
+		RollbackMachine(
+			IRollbackSimulation &simulation,
+			IGameConnection &connection,
+			const std::vector<ITickInput *> &inputs,
+			size_t localIndex,
+			uint32_t delay,
+			int64_t tickUs
+		);
+		~RollbackMachine();
+
+		UpdateStatus update(int64_t elapsedUs);
+		UpdateStatus syncTestUpdate();
+		[[nodiscard]] uint64_t simulatedTick() const;
+		[[nodiscard]] std::vector<std::vector<RecordedAction>> confirmedLog() const;
+		//! State after the last tick confirmed for every player. Null when nothing has been confirmed.
+		//! The tick on the snapshot is that confirmed tick. The bytes are the next entry's before-step
+		//! snapshot when one is buffered, which depends only on confirmed ticks.
+		[[nodiscard]] const GameManager::GameStateSnapshot *confirmedState() const;
+		//! After-step snapshot of a checksum tick (`tick % 20 == 0`). Kept after the tick leaves the
+		//! buffer so a later desync can still be written. Null once it has aged out, or for any other tick.
+		[[nodiscard]] const GameManager::GameStateSnapshot *checksumState(uint32_t tick) const;
+		//! Fired once per confirmed tick, in tick order, including a tick whose prediction was right.
+		std::function<void (uint64_t tick, const std::vector<std::vector<ReplayAction>> &actions, uint64_t checksum)> onConfirmed;
+		//! Latest sample, then the average, as (mine, opponent) for the peer we are slowing down for.
+		[[nodiscard]] std::pair<int64_t, int64_t> getLastDelayTimes() const;
+		[[nodiscard]] std::pair<int64_t, int64_t> getLastAvgDelayTimes() const;
+		[[nodiscard]] size_t getBufferSize() const;
+		[[nodiscard]] size_t getMaxBufferSize() const;
+
+	private:
+		struct InputData {
+			bool predicted = false;
+			std::vector<ReplayAction> actions;
+		};
+
+		struct RollbackData {
+			sf::Clock clock;
+			std::vector<InputData> inputs;
+			GameManager::GameStateSnapshot state;
+			uint64_t checksum = 0;
+			uint64_t tick = 0;
+			bool logged = false;
+		};
+
+		struct PeerClock {
+			std::deque<int64_t> mine;
+			std::deque<int64_t> theirs;
+			std::deque<sf::Clock> early;
+		};
+
+		void _consume(RollbackData &data, size_t player);
+		bool _apply(RollbackData &data);
+		bool _checkPredictedInputs();
+		bool _blocked() const;
+		void _logConfirmed();
+		void _popConfirmed();
+		[[nodiscard]] const GameManager::GameStateSnapshot *_stateAfter(std::list<RollbackData>::iterator it);
+		void _onInputReceived(size_t player, uint32_t index);
+		void _onTimeSync(size_t player, int64_t diffUs);
+		void _emitEarly(uint64_t tick);
+		[[nodiscard]] int64_t _adjustment() const;
+		void _push(std::deque<int64_t> &samples, int64_t value);
+		[[nodiscard]] static int64_t _average(const std::deque<int64_t> &samples);
+		[[nodiscard]] static bool _same(const std::vector<ReplayAction> &left, const std::vector<ReplayAction> &right);
+		[[nodiscard]] const PeerClock *_trackedPeer() const;
+
+		IRollbackSimulation &_sim;
+		IGameConnection &_net;
+		std::vector<ITickInput *> _inputs;
+		size_t _localIndex;
+		uint32_t _delay;
+		int64_t _tickUs;
+		int64_t _frameTimer = 0;
+		std::list<RollbackData> _savedData;
+		std::map<size_t, PeerClock> _clocks;
+		std::vector<std::vector<RecordedAction>> _log;
+		//! After-step snapshot of the most recently applied tick. Replaced on every step.
+		std::optional<GameManager::GameStateSnapshot> _lastApplied;
+		//! After-step snapshot of the last tick confirmed for every player.
+		std::optional<GameManager::GameStateSnapshot> _confirmedSnapshot;
+		//! After-step snapshots of recent checksum ticks, oldest first.
+		std::map<uint32_t, GameManager::GameStateSnapshot> _checksumStates;
+	};
+}
+
+
+#endif //MIXRTS_ROLLBACKMACHINE_HPP

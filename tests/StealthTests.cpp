@@ -613,26 +613,26 @@ TEST_F(StealthTests, Dune2000StealthData)
 		for (auto &[id, object] : faction.getObjects()) {
 			if (!id.starts_with("d2k:"))
 				continue;
-			auto &tags = object.getTags();
+			auto &tags = object->getTags();
 
 			if (stealthed.contains(id)) {
 				found.insert(id);
-				ASSERT_TRUE(object.getStealthParams().has_value()) << id;
+				ASSERT_TRUE(object->getStealthParams().has_value()) << id;
 
-				auto &s = *object.getStealthParams();
+				auto &s = *object->getStealthParams();
 
 				EXPECT_EQ(s.type, StealthParams::TYPE_STEALTH) << id;
 				if (id == "d2k:sabo") {
 					// The saboteur has to charge, then spends its energy
 					EXPECT_FALSE(s.permanent) << id;
-					EXPECT_GT(object.getMaxEnergy(), 0u) << id;
-					EXPECT_EQ(object.getEnergy(), 0u) << id << ": it spawns empty";
+					EXPECT_GT(object->getMaxEnergy(), 0u) << id;
+					EXPECT_EQ(object->getEnergy(), 0u) << id << ": it spawns empty";
 					EXPECT_GT(s.cost, 0u) << id;
-					EXPECT_EQ(s.activationThreshold, object.getMaxEnergy()) << id << ": it has to be fully charged";
+					EXPECT_EQ(s.activationThreshold, object->getMaxEnergy()) << id << ": it has to be fully charged";
 					EXPECT_FALSE(s.cancelable) << id;
 				} else
 					EXPECT_TRUE(s.permanent) << id;
-				EXPECT_FALSE(object.autoAttacks()) << id << ": stealthed units don't shoot on their own";
+				EXPECT_FALSE(object->autoAttacks()) << id << ": stealthed units don't shoot on their own";
 				EXPECT_TRUE(s.recloakDelay.has_value()) << id;
 				ASSERT_TRUE(s.damagedThreshold.has_value()) << id;
 				EXPECT_FLOAT_EQ(*s.damagedThreshold, 0.25f) << id;
@@ -641,18 +641,18 @@ TEST_F(StealthTests, Dune2000StealthData)
 				EXPECT_EQ(s.allyDisplay, StealthParams::DISPLAY_SHADOW) << id;
 				EXPECT_EQ(s.allyColor.a, 128) << id;
 				EXPECT_EQ(s.enemyDisplay, StealthParams::DISPLAY_INVISIBLE) << id;
-				EXPECT_EQ(object.getStealthState(), s.permanent ? STEALTH_CLOAKED : STEALTH_VISIBLE) << id;
+				EXPECT_EQ(object->getStealthState(), s.permanent ? STEALTH_CLOAKED : STEALTH_VISIBLE) << id;
 			} else
-				EXPECT_FALSE(object.getStealthParams().has_value()) << id << " shouldn't be stealthed";
+				EXPECT_FALSE(object->getStealthParams().has_value()) << id << " shouldn't be stealthed";
 			if (std::ranges::find(tags, "infantry") != tags.end()) {
 				infantry++;
-				EXPECT_GT(object.getRevealStealthRange(), 0.f) << id << " is infantry: it should reveal stealthed units";
+				EXPECT_GT(object->getRevealStealthRange(), 0.f) << id << " is infantry: it should reveal stealthed units";
 			}
 			if (id == "d2k:gunt" || id == "d2k:roct") {
-				EXPECT_GT(object.getRevealStealthRange(), 0.f) << id << " is a turret: it should reveal stealthed units";
+				EXPECT_GT(object->getRevealStealthRange(), 0.f) << id << " is a turret: it should reveal stealthed units";
 			}
 			if (id == "d2k:roct") {
-				EXPECT_GT(object.getDetectorRange(), 0.f) << id << " is a missile turret: it should be a detector";
+				EXPECT_GT(object->getDetectorRange(), 0.f) << id << " is a missile turret: it should be a detector";
 			}
 		}
 	EXPECT_EQ(found, stealthed);

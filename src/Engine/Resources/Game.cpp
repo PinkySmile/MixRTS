@@ -8,6 +8,7 @@
 #include <SFML/Graphics/Sprite.hpp>
 #include <SFML/Graphics/Texture.hpp>
 #include <TGUI/Texture.hpp>
+#include <memory>
 #include "Game.hpp"
 #include "Assert.hpp"
 #include "version.h"
@@ -28,6 +29,8 @@
 #include "Data/GameManager.hpp"
 #include "Data/Projectile.hpp"
 #include "Data/Mod.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
+#include "Network/Game/Connection.hpp"
 #include "Data/CursorAnimation.hpp"
 #include "SFML/Sound.hpp"
 
@@ -38,24 +41,37 @@ MYDLL_API bool DEBUG_MODE = false;
 #endif
 
 
-Settings::Settings(const std::filesystem::path &path) :
+Settings::Settings(const std::filesystem::path &path, std::random_device &rng) :
 	_path(path)
 {
-	std::ifstream stream{path};
-	nlohmann::json json;
+	// The test build passes "." (the config directory, not a file). Opening a
+	// directory succeeds on Linux and then fails when the stream is read.
+	if (std::filesystem::is_regular_file(path)) {
+		std::ifstream stream{path};
+		nlohmann::json json;
 
-	if (!stream.fail()) {
-		stream >> json;
-		try {
-			this->locale = json["locale"];
-			this->loading = json["loading"];
-			return;
-		} catch (...) {}
-	} else if (errno != ENOENT)
-		throw std::runtime_error("Cannot open settings file: " + this->_path.string() + ": " + std::string(strerror(errno)));
+		if (!stream.fail()) {
+			stream >> json;
+			try {
+				this->locale = json["locale"];
+				this->loading = json["loading"];
+				this->playerName = json["player_name"];
+				this->playerColor.h = json["player_color"]["h"];
+				this->playerColor.s = json["player_color"]["s"];
+				this->playerColor.l = json["player_color"]["l"];
+				return;
+			} catch (...) {}
+		} else if (errno != ENOENT)
+			throw std::runtime_error("Cannot open settings file: " + this->_path.string() + ": " + std::string(strerror(errno)));
+	}
 
 	this->locale = "en";
 	this->loading = LOADING_LAZY;
+	this->playerName = "Commander";
+	this->playerColor.h = rng() % 360;
+	this->playerColor.s = rng() % 1001;
+	this->playerColor.l = rng() % 1001;
+	this->playerColor.a = 255;
 }
 
 Settings::~Settings()
@@ -65,9 +81,18 @@ Settings::~Settings()
 
 void Settings::save()
 {
+	if (std::filesystem::is_directory(this->_path))
+		return;
+
 	nlohmann::json json = {
 		{ "locale", this->locale },
 		{ "loading", this->loading },
+		{ "player_name", this->playerName },
+		{ "player_name", {
+			{ "h", this->playerColor.h },
+			{ "s", this->playerColor.s },
+			{ "l", this->playerColor.l }
+		} }
 	};
 
 	std::ofstream stream{this->_path};
@@ -184,15 +209,16 @@ void Game::init()
 	UI::pushUserType(this->lua);
 	pushTGUIUserTypes(this->lua);
 	Game::pushUserType(this->lua);
-	this->screen->setFramerateLimit(50);
-	this->screen->setFont(this->font);
+	if (this->screen) {
+		this->screen->setFramerateLimit(50);
+		this->screen->setFont(this->font);
+	#ifdef _WIN32
+		ShowWindow(this->screen->getNativeHandle(), SW_MAXIMIZE);
+	#endif
+	}
 	assert_exp(!::game);
 	::game = this;
 	this->lua["game"] = this;
-
-#ifdef _WIN32
-	ShowWindow(this->screen->getNativeHandle(), SW_MAXIMIZE);
-#endif
 }
 
 #ifdef MOCK
@@ -206,8 +232,8 @@ Game::Game(
 	config("."),
 	data("."),
 	state("."),
-	settings("."),
-	gameRandom(random()),
+	gameRandom(this->random()),
+	settings(".", this->random),
 	logger(loggerPath),
 	font(fontPath),
 	screen(new ScreenImpl("MixRTS", mode, video, size)),
@@ -224,18 +250,21 @@ Game::Game(
 	const std::filesystem::path &state,
 	const std::filesystem::path &settingsPath,
 	const std::filesystem::path &loggerPath,
-	const std::filesystem::path &fontPath
+	const std::filesystem::path &fontPath,
+	bool openWindow
 ) :
 	config(config),
 	data(data),
 	state(state),
-	settings(settingsPath),
-	gameRandom(random()),
+	gameRandom(this->random()),
+	settings(settingsPath, this->random),
 	logger(loggerPath),
-	font(fontPath),
-	screen(new ScreenImpl("MixRTS - " REAL_VERSION_STR)),
-	gui(this->screen->getRenderTarget())
+	font(fontPath)
 {
+	if (openWindow) {
+		this->screen = std::make_unique<ScreenImpl>("MixRTS - " REAL_VERSION_STR);
+		this->gui.setTarget(this->screen->getRenderTarget());
+	}
 	this->init();
 }
 #endif

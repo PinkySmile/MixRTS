@@ -670,13 +670,16 @@ void UI::_setCursorMapping(Cursor cursor, const std::string &name)
 	this->_cursorMapping[cursor] = name;
 }
 
-CursorAnimation &UI::_getCurrentCursor()
+std::optional<CursorAnimation> UI::_getCurrentCursor()
 {
 	Cursor cursor = !game->paused && this->forcedCursor ? *this->forcedCursor : this->_cursor;
 	assert_exp(cursor < CURSOR_COUNT);
-	const std::string &cursorName = this->_cursorMapping[cursor];
-	auto it = this->_cursors.find(cursorName);
 
+	const std::string &cursorName = this->_cursorMapping[cursor];
+	if (cursorName.empty())
+		return {};
+
+	auto it = this->_cursors.find(cursorName);
 	assert_msg(it != this->_cursors.end(), cursorName);
 	return it->second;
 }
@@ -709,7 +712,13 @@ void UI::_openEndGameDialog(const std::filesystem::path &path)
 
 void UI::renderAbove()
 {
-	this->_getCurrentCursor().render();
+	std::optional<CursorAnimation> cursor = this->_getCurrentCursor();
+
+	if (cursor) {
+		cursor->render();
+		game->screen->setMouseCursorVisible(false);
+	} else
+		game->screen->setMouseCursorVisible(true);
 
 	if (this->ownerState->hasRadar) {
 		sf::View oldView = game->screen->getView();

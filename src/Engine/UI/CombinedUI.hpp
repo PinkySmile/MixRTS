@@ -6,7 +6,6 @@
 #define MIXRTS_COMBINEDUI_HPP
 
 
-#include <functional>
 #include <memory>
 #include <vector>
 #include "Data/Replay.hpp"
@@ -44,7 +43,6 @@ public:
 	void setForcedCursor(std::optional<UI::Cursor> cursor);
 	std::vector<std::shared_ptr<UI>> &getUIs();
 
-	//! Drains every owned UI. Each returned event is recorded with the current tick.
 	virtual std::optional<UI::Event> pollEvent();
 	[[nodiscard]] const std::vector<RecordedAction> &getRecordedActions() const;
 	[[nodiscard]] CrashJournal &getCrashJournal();
@@ -67,27 +65,6 @@ private:
 	bool _haveEnvironment = false;
 	Vector2u _screenSize;
 	float _uiScale = 1;
-};
-
-//! Plays a preloaded action list back. Events produced by the real UIs are discarded.
-class MYDLL_API ReplayCombinedUI : public CombinedUI {
-public:
-	ReplayCombinedUI(
-		const std::vector<Faction> &factions,
-		UIState *uiState,
-		GameManager *manager,
-		Player *owner,
-		std::vector<MapState> &mapStates,
-		size_t playerIndex,
-		std::vector<RecordedAction> actions
-	);
-
-	void update() override;
-	std::optional<UI::Event> pollEvent() override;
-
-private:
-	std::vector<RecordedAction> _playback;
-	size_t _playbackIndex = 0;
 };
 
 

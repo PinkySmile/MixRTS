@@ -9,9 +9,15 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <SFML/Network/IpAddress.hpp>
+
 #include "Utils.hpp"
 #include "Data/GameManager.hpp"
 #include "Data/Replay.hpp"
+
+namespace Netplay {
+	class Connection;
+}
 
 struct SceneArguments {
 	std::function<void (const std::string &)> reportProgressA;
@@ -59,12 +65,15 @@ struct GameStartParams {
 struct TitleScreenArguments : public SceneArguments {
 	std::optional<std::string> message;
 	std::optional<GameStartArgs> gameParams;
+	std::optional<std::pair<sf::IpAddress, unsigned short>> connect;
 };
 
 struct InGameArguments : public SceneArguments {
 	GameStartParams startParams;
 	//! When set, the match is rebuilt from this file and paused on the saved tick.
 	std::shared_ptr<const SaveStateFile> state;
+	//! When set, the match is played over this connection instead of locally.
+	std::shared_ptr<Netplay::Connection> net;
 
 	~InGameArguments() override;
 };
@@ -72,7 +81,8 @@ struct ReplayArguments : public SceneArguments {
 	ReplayData replay;
 };
 struct SpectatorArguments : public SceneArguments {
-	class SpectatorConnection *connection;
+	GameStartParams startParams;
+	uint32_t gameId = 0;
 };
 
 
