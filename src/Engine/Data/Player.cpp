@@ -1130,7 +1130,7 @@ GameObject *Player::getSpawnBuilding(const std::string &queue, bool stackable)
 	if (it != this->state.primaryBuildings.end() && it->second && !it->second->isObstructed(stackable))
 		return it->second;
 	if (this->state.queueBuildings.contains(queue))
-		for (auto p: this->state.queueBuildings[queue])
+		for (auto p: this->state.queueBuildings[queue] | std::ranges::views::reverse)
 			if (!p->isObstructed(stackable))
 				return p;
 	return nullptr;
