@@ -319,6 +319,13 @@ int main(int argc, char **argv)
 					if (game->net->lingerDone())
 						game->net.reset();
 				}
+				if (game->lobbyServer) {
+					game->lobbyServer->update();
+					if (game->lobbyServer->hostLeft() || game->lobbyServer->releaseWhenEmpty()) {
+						game->lobbyServer.reset();
+						game->hosting = false;
+					}
+				}
 				if (game->lobby) {
 					game->lobby->update();
 					updateAutostart(args);

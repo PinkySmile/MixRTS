@@ -106,7 +106,16 @@ namespace Netplay
 		game->logger.debug("[GAME][<" + std::to_string(peer.playerIndex) + "] " + pack->toString());
 		if (!peer.transport)
 			return;
-		peer.transport->send(data, size);
+		try {
+			peer.transport->send(data, size);
+		} catch (const NetworkException &error) {
+			if (this->_localQuit || peer.quit)
+				return;
+			if (this->_phase == Phase::Running)
+				this->_markLeft(peer);
+			else
+				this->_abort(std::string("Peer disconnected: ") + error.what());
+		}
 	}
 
 	void Connection::_noteProgress(Peer &peer)
@@ -184,6 +193,15 @@ namespace Netplay
 			this->onAbort(reason);
 	}
 
+	void Connection::_markLeft(Peer &peer)
+	{
+		if (peer.left || this->_aborted)
+			return;
+		peer.left = true;
+		peer.quit = true;
+		game->logger.info("Player " + std::to_string(peer.playerIndex) + " left the match");
+	}
+
 	void Connection::_desync(uint32_t tick, uint64_t computed, uint64_t received)
 	{
 		if (this->_desynced || this->_aborted)
@@ -229,11 +247,14 @@ namespace Netplay
 
 	void Connection::peerLeft(uint8_t lobbyId)
 	{
-		for (const Peer &peer : this->_peers)
-			if (peer.lobbyId == lobbyId) {
-				this->_abort("Player left the lobby");
-				return;
-			}
+		for (Peer &peer : this->_peers) {
+			if (peer.lobbyId != lobbyId)
+				continue;
+			if (this->_phase != Phase::Running)
+				return this->_abort("Player left the lobby");
+			this->_markLeft(peer);
+			return;
+		}
 	}
 
 	void Connection::_checkReady()
@@ -521,9 +542,11 @@ namespace Netplay
 		return this->_abort(packet.toString());
 	}
 
-	void Connection::_handlePacket(Peer &, const ProtoCommon::PacketQuit &, size_t)
+	void Connection::_handlePacket(Peer &peer, const ProtoCommon::PacketQuit &, size_t)
 	{
-		return this->_abort("Peer disconnected");
+		if (this->_phase != Phase::Running)
+			return this->_abort("Peer disconnected");
+		this->_markLeft(peer);
 	}
 
 	void Connection::_handlePacket(Peer &peer, const ProtoCommon::Packet &packet, size_t size)
@@ -584,12 +607,16 @@ namespace Netplay
 		}
 		if (this->_aborted || this->_phase == Phase::WaitingReady)
 			return;
-		for (const Peer &peer : this->_peers) {
+		for (Peer &peer : this->_peers) {
 			if (peer.quit)
 				continue;
 			if (peer.idle.getElapsedTime().asSeconds() > PEER_TIMEOUT) {
-				this->_abort("Peer timed out");
-				return;
+				if (this->_phase == Phase::Running)
+					this->_markLeft(peer);
+				else {
+					this->_abort("Peer timed out");
+					return;
+				}
 			}
 		}
 		if (this->_phase == Phase::Measuring) {
@@ -660,6 +687,10 @@ namespace Netplay
 		std::list<std::vector<ReplayAction>> out;
 
 		out.swap(peer.inputs);
+		if (peer.left && !peer.surrenderQueued) {
+			peer.surrenderQueued = true;
+			out.push_back({UI::SurrenderEvent{false}});
+		}
 		return out;
 	}
 

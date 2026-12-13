@@ -120,13 +120,21 @@ namespace Netplay {
 
 		auto frame = udpProbe(this->_magic, path.seq, static_cast<uint8_t>(kind), false);
 
-		if (path.direct && path.state != PATH_ALIVE) {
-			if (!this->_direct)
-				return;
-			for (const auto &candidate : path.candidates)
-				this->_direct(candidate.first, candidate.second, frame.data(), frame.size());
-		} else
-			this->_sendFrame(path, frame.data(), frame.size());
+		try {
+			if (path.direct && path.state != PATH_ALIVE) {
+				if (!this->_direct)
+					return;
+				for (const auto &candidate : path.candidates)
+					this->_direct(candidate.first, candidate.second, frame.data(), frame.size());
+			} else
+				this->_sendFrame(path, frame.data(), frame.size());
+		} catch (const NetworkException &) {
+			path.state = PATH_DEAD;
+			path.deadSince.restart();
+			if (this->_active == static_cast<int>(kind))
+				this->_active = -1;
+			return;
+		}
 		path.pending.emplace_back(path.seq, sf::Clock{});
 		if (path.pending.size() > 8)
 			path.pending.erase(path.pending.begin());
@@ -282,15 +290,23 @@ namespace Netplay {
 
 	size_t PeerLink::send(const void *packet, size_t size)
 	{
-		this->_select();
-		if (this->_active < 0 || !this->_paths[this->_active].used)
-			throw NetworkException("Peer link has no path");
-
 		std::vector<std::vector<char>> frames = this->_messages.encode(this->_magic, packet, size);
 
-		for (const std::vector<char> &frame : frames)
-			this->_sendFrame(this->_paths[this->_active], frame.data(), frame.size());
-		return size;
+		for (int attempt = 0; attempt < static_cast<int>(Kind::Count); attempt++) {
+			this->_select();
+			if (this->_active < 0 || !this->_paths[this->_active].used)
+				break;
+			try {
+				for (const std::vector<char> &frame : frames)
+					this->_sendFrame(this->_paths[this->_active], frame.data(), frame.size());
+				return size;
+			} catch (const NetworkException &) {
+				this->_paths[this->_active].state = PATH_DEAD;
+				this->_paths[this->_active].deadSince.restart();
+				this->_active = -1;
+			}
+		}
+		throw NetworkException("Peer link has no path");
 	}
 
 	size_t PeerLink::receive(void *packet, size_t size)

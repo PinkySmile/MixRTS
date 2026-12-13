@@ -235,3 +235,40 @@ TEST_F(GameNetTest, LossyPipeStillAgreesAndDeliversQuit)
 	}, std::chrono::seconds(8)));
 	EXPECT_EQ(*bobGame.quitIndex(0), 4u);
 }
+
+TEST_F(GameNetTest, PeerLeftSurrendersAndDoesNotAbort)
+{
+	auto aliceToBob = std::make_shared<LossyPipe>();
+	auto bobToAlice = std::make_shared<LossyPipe>();
+
+	aliceToBob->other = bobToAlice.get();
+	bobToAlice->other = aliceToBob.get();
+
+	Netplay::Connection aliceGame({Netplay::PeerEndpoint{2, 1, aliceToBob}}, 0, 1.f);
+	Netplay::Connection bobGame({Netplay::PeerEndpoint{1, 0, bobToAlice}}, 1, 1.f);
+	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame};
+	::Lobby::ServerConnection server;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	aliceGame.notifyLoaded();
+	bobGame.notifyLoaded();
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.phase() == Netplay::Phase::Running && bobGame.phase() == Netplay::Phase::Running;
+	}, std::chrono::seconds(8)));
+
+	bobGame.peerLeft(99);
+	EXPECT_FALSE(bobGame.aborted());
+	EXPECT_TRUE(bobGame.receive(0).empty());
+
+	bobGame.peerLeft(1);
+	bobGame.peerLeft(1);
+	EXPECT_FALSE(bobGame.aborted());
+
+	std::list<std::vector<ReplayAction>> actions = bobGame.receive(0);
+
+	ASSERT_EQ(actions.size(), 1u);
+	ASSERT_EQ(actions.front().size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<UI::SurrenderEvent>(actions.front().front()));
+	EXPECT_FALSE(std::get<UI::SurrenderEvent>(actions.front().front()).left);
+	EXPECT_TRUE(bobGame.receive(0).empty());
+}

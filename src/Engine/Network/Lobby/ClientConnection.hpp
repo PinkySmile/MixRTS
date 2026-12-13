@@ -40,6 +40,10 @@ namespace Lobby {
 		std::function<void (uint8_t)> onPlayerLeft;
 		std::function<void ()> onSettingsChanged;
 		std::function<void (const GameStartParams &, bool spectator)> onGameStart;
+		//! TCP connect failed or was refused. The attempt is finished and hasJoined() stays false.
+		std::function<void (const std::string &)> onConnectFailed;
+
+		~ClientConnection() override;
 
 		void connect(sf::IpAddress address, unsigned short port, const std::string &name, const HSLColor &color);
 		void update() override;
@@ -47,6 +51,8 @@ namespace Lobby {
 		void setAdvertisedChecksums(std::unordered_map<std::string, uint32_t> factions, std::unordered_map<std::string, uint32_t> maps);
 
 		void updateSelf(const PlayerArg &arg);
+		//! Sends a PLAYER_UPDATE for `id`. The server applies it to that player only when this client is the admin; otherwise the id is ignored.
+		void updatePlayer(uint8_t id, const PlayerArg &arg);
 		void changeSettings(const std::string &map, const LobbySettings &settings);
 		void requestStart();
 		void notifyGameEnd();
@@ -59,7 +65,10 @@ namespace Lobby {
 		//! The link is created as soon as the peer is known, so probing starts before the match.
 		std::shared_ptr<Netplay::PeerLink> openPeerLink(uint8_t peerId);
 
+		[[nodiscard]] bool isConnecting() const;
 		[[nodiscard]] bool hasJoined() const;
+		//! Joined, then the lobby connection died. The match can keep running on a direct path.
+		[[nodiscard]] bool wasDropped() const;
 		[[nodiscard]] bool isAdmin() const;
 		[[nodiscard]] bool spectating() const;
 		[[nodiscard]] uint8_t myId() const;
@@ -84,6 +93,7 @@ namespace Lobby {
 		void _handlePacket(Remote &remote, ProtoLobby::PacketGameStart &packet, size_t size);
 		void _handlePacket(Remote &remote, ProtoLobby::PacketSpectate &packet, size_t size);
 		void _handlePacket(Remote &remote, ProtoLobby::Packet &packet, size_t size) override;
+		void _onRemoteRemoved(Remote &remote) override;
 
 	private:
 		std::string _name;
@@ -121,7 +131,14 @@ namespace Lobby {
 		void _attachRelay();
 		void _onDatagram(const sf::IpAddress &from, unsigned short port, const char *data, size_t size);
 
+		struct PendingConnect;
+
+		std::shared_ptr<PendingConnect> _pending;
+
 		Remote &_remote();
+		void _attach(const std::shared_ptr<ITransport> &transport);
+		void _takePending();
+		void _cancelPending();
 		void _unexpected(Remote &remote, uint8_t opcode, size_t size);
 		void _applyPlayer(const ProtoLobby::PackedPlayerLobby &data, uint8_t id, bool inserted);
 		LobbyPlayer _playerFromLobby(const ProtoLobby::PackedPlayerLobby &data) const;

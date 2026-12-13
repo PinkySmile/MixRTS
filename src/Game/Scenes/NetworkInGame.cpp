@@ -17,6 +17,7 @@
 #include "Network/Spectator/SpectatorFeed.hpp"
 #include "Resources/Assert.hpp"
 #include "UI/RollbackCombinedUI.hpp"
+#include "UI/UI.hpp"
 
 NetworkInGame::NetworkInGame(
 	GameStartParams &params,
@@ -31,6 +32,13 @@ NetworkInGame::NetworkInGame(
 {
 	this->_net = std::move(net);
 	assert_exp(this->_net);
+	if (game->lobby) {
+		std::shared_ptr<Netplay::Connection> connection = this->_net;
+
+		game->lobby->onPlayerLeft = [connection](uint8_t id) {
+			connection->peerLeft(id);
+		};
+	}
 	this->_waitLabel = tgui::Label::create("Waiting for players");
 	this->_waitLabel->setPosition({20, 20});
 	this->_panel->add(this->_waitLabel);
@@ -59,7 +67,7 @@ void NetworkInGame::_endNet()
 	this->_netEnded = true;
 	if (this->_rollback)
 		this->_rollback->onConfirmed = nullptr;
-	if (this->_feedId != 0) {
+	if (this->_feedId != 0 && game && game->lobby) {
 		game->lobby->spectatorFeed().clearStateProvider(this->_feedId);
 		game->lobby->spectatorFeed().finish(this->_feedId);
 		this->_feedId = 0;
@@ -69,13 +77,18 @@ void NetworkInGame::_endNet()
 
 	if (this->_rollback)
 		tick = static_cast<uint32_t>(this->_rollback->simulatedTick());
-	if (!this->_net->aborted())
+	if (this->_net && !this->_net->aborted()) {
+		// Closing the window mid-match is a surrender, so the other players keep playing.
+		if (this->_net->phase() == Netplay::Phase::Running && game->game && !game->game->finished)
+			this->_net->send({UI::SurrenderEvent{false}});
 		this->_net->quit(tick);
+	}
 	this->_net->onAbort = nullptr;
 	this->_net->onDesync = nullptr;
 	this->_net->onInputReceived = nullptr;
 	this->_net->onTimeSync = nullptr;
-	game->lobby->notifyGameEnd();
+	if (game && game->lobby)
+		game->lobby->notifyGameEnd();
 }
 
 static std::string replayTimestamp()

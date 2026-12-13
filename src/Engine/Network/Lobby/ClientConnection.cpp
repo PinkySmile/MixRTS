@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 #include <array>
+#include <mutex>
+#include <thread>
 #include "ClientConnection.hpp"
 #include "version.h"
 #include "Network/Exceptions.hpp"
@@ -15,6 +17,62 @@
 #include "Resources/Game.hpp"
 
 namespace Lobby {
+	struct ClientConnection::PendingConnect {
+		std::mutex mutex;
+		bool done = false;
+		bool abandoned = false;
+		std::unique_ptr<sf::TcpSocket> socket;
+		std::string error;
+	};
+
+	ClientConnection::~ClientConnection()
+	{
+		this->_cancelPending();
+	}
+
+	void ClientConnection::_attach(const std::shared_ptr<ITransport> &transport)
+	{
+		auto &remote = *this->_remotes.emplace(0, std::make_unique<Remote>(*this, transport, 0)).first->second;
+
+		this->_send<ProtoCommon::PacketHello>(remote, REAL_VERSION_STR, sf::IpAddress::Any, 0);
+		remote.connectPhase = CONNECTION_STATE_CONNECTING;
+	}
+
+	void ClientConnection::_takePending()
+	{
+		if (!this->_pending)
+			return;
+
+		std::unique_ptr<sf::TcpSocket> socket;
+		std::string error;
+		{
+			std::lock_guard<std::mutex> lock(this->_pending->mutex);
+
+			if (!this->_pending->done)
+				return;
+			socket = std::move(this->_pending->socket);
+			error = this->_pending->error;
+		}
+		this->_pending.reset();
+		if (socket)
+			this->_attach(std::make_shared<TCPTransport>(socket.release()));
+		else if (this->onConnectFailed)
+			this->onConnectFailed(error.empty() ? "Connection failed" : error);
+	}
+
+	void ClientConnection::_cancelPending()
+	{
+		if (!this->_pending)
+			return;
+
+		{
+			std::lock_guard<std::mutex> lock(this->_pending->mutex);
+
+			this->_pending->abandoned = true;
+		}
+		this->_pending.reset();
+	}
+
 	Connection::Remote &ClientConnection::_remote()
 	{
 		assert_exp(this->_remotes.size() == 1);
@@ -23,7 +81,7 @@ namespace Lobby {
 
 	void ClientConnection::connect(sf::IpAddress address, unsigned short port, const std::string &name, const HSLColor &color)
 	{
-		if (!this->_remotes.empty())
+		if (!this->_remotes.empty() || this->_pending)
 			throw NetworkException("Already connected");
 		this->_name = name;
 		this->_color = color;
@@ -47,11 +105,35 @@ namespace Lobby {
 		this->_serverPunched = false;
 		this->_hellos = 0;
 
-		auto transport = std::make_shared<TCPTransport>(address, port);
-		auto &remote = *this->_remotes.emplace(0, std::make_unique<Remote>(*this, transport, 0)).first->second;
+#ifdef __EMSCRIPTEN__
+		// The web build has no pthreads. A refused connect is reported from update(), same as the threaded path.
+		try {
+			this->_attach(std::make_shared<TCPTransport>(address, port));
+		} catch (const NetworkException &error) {
+			auto pending = std::make_shared<PendingConnect>();
 
-		this->_send<ProtoCommon::PacketHello>(remote, REAL_VERSION_STR, sf::IpAddress::Any, 0);
-		remote.connectPhase = CONNECTION_STATE_CONNECTING;
+			pending->done = true;
+			pending->error = error.what();
+			this->_pending = pending;
+		}
+#else
+		auto pending = std::make_shared<PendingConnect>();
+
+		this->_pending = pending;
+		std::thread([pending, address, port] {
+			auto socket = std::make_unique<sf::TcpSocket>();
+			sf::Socket::Status status = socket->connect(address, port, sf::seconds(CONNECT_TIMEOUT));
+			std::lock_guard<std::mutex> lock(pending->mutex);
+
+			if (pending->abandoned)
+				return;
+			pending->done = true;
+			if (status != sf::Socket::Status::Done)
+				pending->error = "Connection to " + address.toString() + ":" + std::to_string(port) + " failed";
+			else
+				pending->socket = std::move(socket);
+		}).detach();
+#endif
 	}
 
 	void ClientConnection::setAdvertisedChecksums(std::unordered_map<std::string, uint32_t> factions, std::unordered_map<std::string, uint32_t> maps)
@@ -59,9 +141,19 @@ namespace Lobby {
 		this->_advertised = LobbyAssetChecksums{std::move(factions), std::move(maps)};
 	}
 
+	bool ClientConnection::isConnecting() const
+	{
+		return this->_pending != nullptr;
+	}
+
 	bool ClientConnection::hasJoined() const
 	{
 		return this->_joined;
+	}
+
+	bool ClientConnection::wasDropped() const
+	{
+		return this->_joined && this->_remotes.empty() && !this->_pending;
 	}
 
 	bool ClientConnection::isAdmin() const
@@ -109,6 +201,7 @@ namespace Lobby {
 
 	void ClientConnection::update()
 	{
+		this->_takePending();
 		Connection::update();
 		if (!this->_hub.openV4())
 			return;
@@ -198,8 +291,10 @@ namespace Lobby {
 			uint8_t peerId = id;
 
 			link->setPath(Netplay::PeerLink::Kind::UdpRelay, [this, peerId](const void *data, size_t size) {
-				if (!this->_serverPunched || this->_remotes.empty())
+				if (!this->_serverPunched)
 					return;
+				if (this->_remotes.empty())
+					throw NetworkException("Lobby relay is closed");
 
 				std::vector<char> relay = Netplay::udpRelay(this->_sessionMagic, peerId, data, size);
 
@@ -219,7 +314,7 @@ namespace Lobby {
 
 		link->setPath(Netplay::PeerLink::Kind::TcpRelay, [this, peerId](const void *data, size_t size) {
 			if (this->_remotes.empty())
-				return;
+				throw NetworkException("Lobby relay is closed");
 
 			auto packet = ProtoLobby::PacketForward::create(peerId, data, size);
 
@@ -281,12 +376,16 @@ namespace Lobby {
 
 	void ClientConnection::updateSelf(const PlayerArg &arg)
 	{
+		this->updatePlayer(this->_myId, arg);
+	}
+
+	void ClientConnection::updatePlayer(uint8_t id, const PlayerArg &arg)
+	{
 		assert_exp(this->_joined);
 
-		const LobbyPlayer &me = this->_players.at(this->_myId);
+		const LobbyPlayer &player = this->_players.at(id);
 
-		// TODO: Get name from settings
-		this->_send<ProtoLobby::PacketPlayerUpdate>(this->_remote(), this->_myId, arg, me.name, this->_myId, me.admin);
+		this->_send<ProtoLobby::PacketPlayerUpdate>(this->_remote(), id, arg, player.name, id, player.admin);
 	}
 
 	void ClientConnection::changeSettings(const std::string &map, const LobbySettings &settings)
@@ -305,7 +404,19 @@ namespace Lobby {
 	{
 		if (this->_remotes.empty())
 			return;
-		this->_send<ProtoLobby::PacketGameEnd>(this->_remote());
+		try {
+			this->_send<ProtoLobby::PacketGameEnd>(this->_remote());
+		} catch (const NetworkException &) {
+		}
+	}
+
+	void ClientConnection::_onRemoteRemoved(Remote &remote)
+	{
+		for (auto &[id, link] : this->_links) {
+			link->clearPath(Netplay::PeerLink::Kind::TcpRelay);
+			link->clearPath(Netplay::PeerLink::Kind::UdpRelay);
+		}
+		Connection::_onRemoteRemoved(remote);
 	}
 
 	const std::vector<uint8_t> &ClientConnection::playerOrder() const
@@ -342,12 +453,17 @@ namespace Lobby {
 
 	void ClientConnection::leave()
 	{
+		this->_cancelPending();
 		if (this->_remotes.empty())
 			return;
 
 		Remote &remote = this->_remote();
 
-		this->_send<ProtoCommon::PacketQuit>(remote);
+		try {
+			this->_send<ProtoCommon::PacketQuit>(remote);
+		} catch (const NetworkException &) {
+			// The socket is already dead. Leaving still drops the local session.
+		}
 		remote.connectPhase = CONNECTION_STATE_DISCONNECTED;
 	}
 

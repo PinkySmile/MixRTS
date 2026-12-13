@@ -30,6 +30,10 @@ namespace Lobby {
 		void host(unsigned short tcpPort, unsigned short udpPort);
 		[[nodiscard]] unsigned short getPort() const;
 		[[nodiscard]] unsigned short getUdpPort() const;
+		//! True once every joined player and spectator has left. The listen socket is still open until the owner drops it.
+		[[nodiscard]] bool releaseWhenEmpty() const;
+		//! True once the player who created this lobby has disconnected.
+		[[nodiscard]] bool hostLeft() const;
 		void update() override;
 
 	protected:
@@ -55,13 +59,22 @@ namespace Lobby {
 			std::unordered_map<std::string, uint32_t> maps;
 		};
 
-		sf::TcpListener _listener;
+		//! Listens with SO_REUSEADDR so the port can be bound again as soon as the previous lobby closes.
+		class ListeningSocket : public sf::TcpListener {
+		public:
+			sf::Socket::Status listen(unsigned short port);
+		};
+
+		ListeningSocket _listener;
 		uint8_t _nextId = 1;
 		uint8_t _admin = 0;
+		uint8_t _hostId = 0;
+		bool _hostLeft = false;
 		bool _listening = false;
+		bool _occupied = false;
 		bool _gameRunning = false;
 		std::string _map;
-		LobbySettings _settings{1.f, false, false};
+		LobbySettings _settings{2.5f, true, false};
 		LobbyAssetChecksums _assets;
 		struct SpectatorRecord {
 			std::string name;

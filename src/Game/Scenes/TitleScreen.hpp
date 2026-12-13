@@ -6,10 +6,12 @@
 #define MIXRTS_TITLESCREEN_HPP
 
 
+#include <functional>
 #include <TGUI/Widgets/Panel.hpp>
 
 #include "../UI/ColorPlaneWidget.hpp"
 #include "../UI/ColorSliderWidget.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
 #include "Resources/IScene.hpp"
 #include "Resources/SceneArgument.hpp"
 
@@ -27,6 +29,12 @@ private:
 	unsigned _anim = 0;
 	unsigned _animTimer = 0;
 	std::shared_ptr<Lobby::ClientConnection> _lobby;
+	GameStartArgs _netArgs;
+	std::vector<Lobby::LobbyPlayer> _netPlayers;
+	bool _network = false;
+	bool _refreshing = false;
+	bool _leavePending = false;
+	std::optional<std::string> _leaveMessage;
 	std::optional<std::pair<Faction, tgui::Picture::Ptr>> _animShowing;
 	MapInfo _map;
 	tgui::Panel::Ptr _panel;
@@ -38,6 +46,21 @@ private:
 	ColorPlaneWidget::Ptr _plane;
 
 	void _joinLobby(sf::IpAddress addr, unsigned short port);
+	void _openPlayDialog();
+	void _openHostDialog();
+	void _openJoinDialog();
+	void _hostLobby(unsigned short tcp, unsigned short udp);
+	void _initConnecting(const std::string &text);
+	void _bindLobby();
+	void _unbindLobby();
+	void _leaveNetLobby(std::optional<std::string> message = std::nullopt);
+	void _showNetLobby();
+	void _refreshNetLobby();
+	void _syncNetPlayers();
+	void _onNetSettings();
+	void _applyNetControls();
+	void _commitNet(size_t index, const std::function<void (PlayerArg &)> &edit);
+	GameStartArgs &_lobbyArgs();
 	void _initTitle();
 	void _initLobby();
 	void _initMapSelect();

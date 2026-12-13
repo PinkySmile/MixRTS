@@ -2,7 +2,11 @@
 // Created by PinkySmile on 09/11/2026.
 //
 
+#include <cstdlib>
 #include <TGUI/Widgets/Button.hpp>
+#include <TGUI/Widgets/EditBox.hpp>
+#include <TGUI/Widgets/Label.hpp>
+#include <SFML/Network/Dns.hpp>
 #include <SFML/Network/IpAddress.hpp>
 #include "TitleScreen.hpp"
 #include "../UI/ColorPlaneWidget.hpp"
@@ -19,8 +23,39 @@
 #include "Data/Spawns.hpp"
 #include "Resources/Game.hpp"
 #include "UI/BaseUI.hpp"
+#include "Network/Exceptions.hpp"
 #include "Network/Game/Connection.hpp"
 #include "Network/Lobby/ClientConnection.hpp"
+#include "Network/Lobby/ServerConnection.hpp"
+
+namespace {
+	std::optional<unsigned short> parsePort(const std::string &text, bool allowZero)
+	{
+		if (text.empty())
+			return std::nullopt;
+
+		char *end = nullptr;
+		unsigned long value = std::strtoul(text.c_str(), &end, 10);
+
+		if (end == text.c_str() || *end || value > 65535)
+			return std::nullopt;
+		if (!allowZero && value == 0)
+			return std::nullopt;
+		return static_cast<unsigned short>(value);
+	}
+
+	std::optional<sf::IpAddress> resolveHost(const std::string &text)
+	{
+		auto resolved = sf::Dns::resolve(text);
+
+		if (!resolved || resolved->empty())
+			return std::nullopt;
+		for (const sf::IpAddress &address : *resolved)
+			if (!address.isV6())
+				return address;
+		return resolved->front();
+	}
+}
 
 #define MAP_CHOOSE_SIZE 300
 
@@ -68,16 +103,359 @@ void TitleScreen::_joinLobby(sf::IpAddress addr, unsigned short port)
 
 	this->_lobby = lobby;
 	game->lobby = lobby;
-	game->lobby->onGameStart = [lobby](const GameStartParams &params, bool spectator) {
+	this->_bindLobby();
+	lobby->connect(addr, port, game->settings.playerName, game->settings.playerColor);
+	this->_initConnecting("Connecting to " + addr.toString() + ":" + std::to_string(port) + "...");
+	game->logger.info("Joining lobby " + addr.toString() + ":" + std::to_string(port) + " as " + game->settings.playerName);
+}
+
+GameStartArgs &TitleScreen::_lobbyArgs()
+{
+	return this->_network ? this->_netArgs : game->lobbySettings;
+}
+
+void TitleScreen::_syncNetPlayers()
+{
+	this->_netArgs = game->lobby->lobby();
+	this->_netPlayers.clear();
+
+	const std::map<uint8_t, Lobby::LobbyPlayer> &players = game->lobby->players();
+
+	for (uint8_t id : game->lobby->playerOrder())
+		this->_netPlayers.push_back(players.at(id));
+}
+
+void TitleScreen::_commitNet(size_t index, const std::function<void (PlayerArg &)> &edit)
+{
+	if (!game->lobby || !game->lobby->hasJoined() || index >= this->_netPlayers.size())
+		return;
+
+	uint8_t id = this->_netPlayers[index].id;
+
+	if (id != game->lobby->myId() && !game->lobby->isAdmin())
+		return;
+
+	PlayerArg arg = game->lobby->players().at(id).arg;
+
+	edit(arg);
+	if (id == game->lobby->myId())
+		game->lobby->updateSelf(arg);
+	else
+		game->lobby->updatePlayer(id, arg);
+}
+
+void TitleScreen::_applyNetControls()
+{
+	if (!this->_network || !game->lobby || !game->lobby->hasJoined())
+		return;
+
+	auto start = this->_panel->get<tgui::Button>("Start");
+	auto change = this->_panel->get<tgui::Button>("MapChange");
+	bool admin = game->lobby->isAdmin();
+
+	if (start)
+		start->setEnabled(admin && !game->lobby->lobby().map.empty());
+	if (change)
+		change->setEnabled(admin);
+}
+
+void TitleScreen::_refreshNetLobby()
+{
+	if (!this->_network || !game->lobby || !game->lobby->hasJoined())
+		return;
+
+	auto players = this->_panel->get<tgui::Panel>("Players");
+	auto start = this->_panel->get<tgui::Button>("Start");
+
+	if (!players || !start)
+		return;
+	this->_syncNetPlayers();
+	this->_addPlayerPanels(players, start);
+	this->_updatePlayerList(start);
+}
+
+void TitleScreen::_onNetSettings()
+{
+	if (!game->lobby)
+		return;
+
+	std::string previous = this->_netArgs.map;
+
+	this->_syncNetPlayers();
+	if (this->_netArgs.map != previous && !this->_netArgs.map.empty()) {
+		try {
+			this->_map.load(this->_netArgs.map);
+		} catch (const std::exception &error) {
+			dispMsg(*this->_panel, "Error", std::string("Could not load the map: ") + error.what());
+		}
+	}
+	if (!this->_network)
+		return;
+	if (this->_panel->get("Players"))
+		this->_initLobby();
+	else
+		this->_refreshNetLobby();
+}
+
+void TitleScreen::_showNetLobby()
+{
+	if (!game->lobby || !game->lobby->hasJoined())
+		return;
+	this->_network = true;
+	this->_syncNetPlayers();
+	if (!this->_netArgs.map.empty()) {
+		try {
+			this->_map.load(this->_netArgs.map);
+		} catch (const std::exception &error) {
+			this->_leaveNetLobby(std::string("Could not load the map: ") + error.what());
+			return;
+		}
+	} else {
+		this->_map = MapInfo{};
+		if (game->lobby->isAdmin())
+			game->lobby->changeSettings("d2k:maps/0PLAY0", this->_netArgs.settings);
+	}
+	this->_initLobby();
+}
+
+void TitleScreen::_initConnecting(const std::string &text)
+{
+	auto label = tgui::Label::create(text);
+	auto cancel = tgui::Button::create("Cancel");
+
+	this->_network = false;
+	this->_playerPanels.clear();
+	this->_mapPanels.clear();
+	this->_mapContainer.reset();
+	this->_panel->removeAllWidgets();
+	label->setTextSize(20);
+	label->setPosition("(&.w - w) / 2", "(&.h - h) / 2 - 24");
+	cancel->setSize(120, 30);
+	cancel->setPosition("(&.w - w) / 2", "(&.h - h) / 2 + 16");
+	cancel->onClick([this] {
+		this->_leaveNetLobby();
+	});
+	this->_panel->add(label);
+	this->_panel->add(cancel);
+}
+
+void TitleScreen::_bindLobby()
+{
+	if (!game->lobby)
+		return;
+
+	auto lobby = game->lobby;
+
+	lobby->onJoined = [this] {
+		this->_showNetLobby();
+	};
+	lobby->onPlayerJoin = [this](const Lobby::LobbyPlayer &) {
+		this->_refreshNetLobby();
+	};
+	lobby->onPlayerUpdate = [this](const Lobby::LobbyPlayer &) {
+		this->_refreshNetLobby();
+	};
+	lobby->onPlayerLeft = [this](uint8_t) {
+		this->_refreshNetLobby();
+	};
+	lobby->onSettingsChanged = [this] {
+		this->_onNetSettings();
+	};
+	lobby->onGameStart = [lobby](const GameStartParams &params, bool spectator) {
 		startNetworkMatch(*lobby, params, spectator);
 	};
-	game->lobby->connect(addr, port, game->settings.playerName, game->settings.playerColor);
-	// TODO: Display "connecting" in UI
-	game->logger.info("Joining lobby " + addr.toString() + ":" + std::to_string(port) + " as " + game->settings.playerName);
+	lobby->onConnectFailed = [this](const std::string &why) {
+		this->_leaveNetLobby("Could not connect: " + why);
+	};
+	lobby->onError = [this](Lobby::Connection::Remote &, const ProtoCommon::PacketError &error) {
+		// A relay packet for someone who just left is rejected. That is not a lobby error.
+		if (error.offendingPacket == ProtoLobby::OPCODE_FORWARD)
+			return;
+
+		std::string reason = error.code < ProtoCommon::errorStrings.size() ? ProtoCommon::errorStrings[error.code] : "Unknown error";
+
+		if (!game->lobby || !game->lobby->hasJoined())
+			this->_leaveNetLobby(reason);
+		else
+			dispMsg(*this->_panel, "Error", reason);
+	};
+	lobby->onDisconnect = [this](Lobby::Connection::Remote &) {
+		this->_leaveNetLobby("Disconnected from the lobby");
+	};
+}
+
+void TitleScreen::_unbindLobby()
+{
+	if (!game || !game->lobby)
+		return;
+
+	Lobby::ClientConnection &lobby = *game->lobby;
+
+	lobby.onJoined = nullptr;
+	lobby.onPlayerJoin = nullptr;
+	lobby.onPlayerUpdate = nullptr;
+	lobby.onPlayerLeft = nullptr;
+	lobby.onSettingsChanged = nullptr;
+	lobby.onGameStart = nullptr;
+	lobby.onConnectFailed = nullptr;
+	lobby.onError = nullptr;
+	lobby.onDisconnect = nullptr;
+}
+
+void TitleScreen::_leaveNetLobby(std::optional<std::string> message)
+{
+	if (this->_leavePending)
+		return;
+	this->_leavePending = true;
+	this->_leaveMessage = std::move(message);
+	this->_unbindLobby();
+	if (game->lobby)
+		game->lobby->leave();
+}
+
+void TitleScreen::_openPlayDialog()
+{
+	auto win = openWindowWithFocus(*this->_panel, 280, 130);
+	auto create = tgui::Button::create("Create a lobby");
+	auto join = tgui::Button::create("Join a lobby");
+
+	win->setTitle("Play");
+	create->setSize({240, 30});
+	create->setPosition({20, 16});
+	join->setSize({240, 30});
+	join->setPosition({20, 56});
+	create->onClick([this, win] {
+		win->close();
+		this->_openHostDialog();
+	});
+	join->onClick([this, win] {
+		win->close();
+		this->_openJoinDialog();
+	});
+	win->add(create);
+	win->add(join);
+}
+
+void TitleScreen::_openHostDialog()
+{
+	auto win = openWindowWithFocus(*this->_panel, 320, 180);
+	auto tcpLabel = tgui::Label::create("TCP port");
+	auto udpLabel = tgui::Label::create("UDP port (empty = same as TCP)");
+	auto tcp = tgui::EditBox::create();
+	auto udp = tgui::EditBox::create();
+	auto create = tgui::Button::create("Create");
+
+	win->setTitle("Create a lobby");
+	tcp->setInputValidator("[0-9]*");
+	udp->setInputValidator("[0-9]*");
+	if (game->lastPort)
+		tcp->setText(std::to_string(game->lastPort));
+	tcpLabel->setPosition({16, 12});
+	tcp->setPosition({16, 32});
+	tcp->setSize({288, 24});
+	udpLabel->setPosition({16, 64});
+	udp->setPosition({16, 84});
+	udp->setSize({288, 24});
+	create->setPosition({16, 122});
+	create->setSize({288, 28});
+	create->onClick([this, win, tcp, udp] {
+		std::optional<unsigned short> tcpPort = parsePort(tcp->getText().toStdString(), true);
+
+		if (!tcpPort) {
+			dispMsg(*this->_panel, "Error", "Enter a TCP port between 0 and 65535.");
+			return;
+		}
+
+		unsigned short udpPort = *tcpPort;
+
+		if (!udp->getText().empty()) {
+			std::optional<unsigned short> parsed = parsePort(udp->getText().toStdString(), true);
+
+			if (!parsed) {
+				dispMsg(*this->_panel, "Error", "Enter a UDP port between 0 and 65535.");
+				return;
+			}
+			udpPort = *parsed;
+		}
+		win->close();
+		this->_hostLobby(*tcpPort, udpPort);
+	});
+	win->add(tcpLabel);
+	win->add(tcp);
+	win->add(udpLabel);
+	win->add(udp);
+	win->add(create);
+}
+
+void TitleScreen::_openJoinDialog()
+{
+	auto win = openWindowWithFocus(*this->_panel, 320, 180);
+	auto addrLabel = tgui::Label::create("Address");
+	auto portLabel = tgui::Label::create("TCP port");
+	auto addr = tgui::EditBox::create();
+	auto port = tgui::EditBox::create();
+	auto join = tgui::Button::create("Join");
+
+	win->setTitle("Join a lobby");
+	port->setInputValidator("[0-9]*");
+	addr->setText(game->lastIp);
+	if (game->lastPort)
+		port->setText(std::to_string(game->lastPort));
+	addrLabel->setPosition({16, 12});
+	addr->setPosition({16, 32});
+	addr->setSize({288, 24});
+	portLabel->setPosition({16, 64});
+	port->setPosition({16, 84});
+	port->setSize({288, 24});
+	join->setPosition({16, 122});
+	join->setSize({288, 28});
+	join->onClick([this, win, addr, port] {
+		std::string host = addr->getText().toStdString();
+		std::optional<sf::IpAddress> resolved = resolveHost(host);
+
+		if (!resolved) {
+			dispMsg(*this->_panel, "Error", "Could not resolve \"" + host + "\".");
+			return;
+		}
+
+		std::optional<unsigned short> tcpPort = parsePort(port->getText().toStdString(), false);
+
+		if (!tcpPort) {
+			dispMsg(*this->_panel, "Error", "Enter a TCP port between 1 and 65535.");
+			return;
+		}
+		game->lastIp = host;
+		game->lastPort = *tcpPort;
+		win->close();
+		this->_joinLobby(*resolved, *tcpPort);
+	});
+	win->add(addrLabel);
+	win->add(addr);
+	win->add(portLabel);
+	win->add(port);
+	win->add(join);
+}
+
+void TitleScreen::_hostLobby(unsigned short tcp, unsigned short udp)
+{
+	try {
+		auto server = std::make_shared<Lobby::ServerConnection>();
+
+		server->host(tcp, udp);
+		game->lobbyServer = server;
+		game->hosting = true;
+		game->lastPort = server->getPort();
+		this->_joinLobby(sf::IpAddress::LocalHost, server->getPort());
+	} catch (const NetworkException &error) {
+		game->lobbyServer.reset();
+		game->hosting = false;
+		dispMsg(*this->_panel, "Error", error.what());
+	}
 }
 
 void TitleScreen::_initTitle()
 {
+	this->_network = false;
 	this->_panel->loadWidgetsFromFile("assets/gui/title.gui");
 
 	auto play = this->_panel->get<tgui::Button>("Play");
@@ -92,8 +470,8 @@ void TitleScreen::_initTitle()
 	debug->setVisible(false);
 	syncTest->setVisible(false);
 #endif
-	play->onClick([] {
-
+	play->onClick([this] {
+		this->_openPlayDialog();
 	});
 	replay->onClick([this] {
 		this->_openReplayDialog("replay_in_game");
@@ -159,12 +537,22 @@ void TitleScreen::_updateMapLobby(
 void TitleScreen::_addPlayerPanels(tgui::Panel::Ptr players, tgui::Button::Ptr start)
 {
 	const std::vector<tgui::Widget::Ptr> &w = players->getWidgets();
+	size_t count = this->_lobbyArgs().players.size();
 
-	while (w.size() > game->lobbySettings.players.size() + 1) {
+	// Dropping the last row would keep a leaver's widgets and throw the indices off.
+	if (this->_network && this->_playerPanels.size() != count) {
+		this->_refreshing = true;
+		while (!this->_playerPanels.empty()) {
+			players->remove(w[w.size() - 1]);
+			this->_playerPanels.pop_back();
+		}
+		this->_refreshing = false;
+	}
+	while (w.size() > count + 1) {
 		players->remove(w[w.size() - 1]);
 		this->_playerPanels.pop_back();
 	}
-	while (w.size() < game->lobbySettings.players.size() + 1) {
+	while (w.size() < count + 1) {
 		char characters[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz@&$~'^¨*";
 		static_assert(sizeof(characters) - 1 >= MAX_TEAM_COUNT);
 		size_t index = this->_playerPanels.size();
@@ -190,32 +578,63 @@ void TitleScreen::_addPlayerPanels(tgui::Panel::Ptr players, tgui::Button::Ptr s
 		p.spawn->addItem("Custom");
 
 		p.player->onClick([this, players, start, index] {
+			if (this->_network)
+				return;
 			game->lobbySettings.players.erase(game->lobbySettings.players.begin() + index);
-			game->lobbySettings.players[0].control = true,
+			game->lobbySettings.players[0].control = true;
 			this->_addPlayerPanels(players, start);
 			this->_updatePlayerList(start);
 		});
 		p.color->onClick([this, index] {
+			if (this->_network && (index >= this->_netPlayers.size() || (this->_netPlayers[index].id != game->lobby->myId() && !game->lobby->isAdmin())))
+				return;
 			this->_openColorWindow(index);
 		});
 		p.faction->onItemSelect([index, this](const tgui::String &, const tgui::String &id) {
+			if (this->_refreshing)
+				return;
+			if (this->_network) {
+				this->_commitNet(index, [&](PlayerArg &arg) {
+					arg.faction = id.toStdString();
+				});
+				return;
+			}
 			game->lobbySettings.players[index].faction = id.toStdString();
 			this->_anim = 0;
 		});
-		p.team->onItemSelect([index](int i) {
+		p.team->onItemSelect([index, this](int i) {
+			if (this->_refreshing || i < 0)
+				return;
+			if (this->_network) {
+				this->_commitNet(index, [&](PlayerArg &arg) {
+					arg.team = static_cast<char>(i);
+				});
+				return;
+			}
 			game->lobbySettings.players[index].team = i;
 		});
 		p.spawn->onItemSelect([this, index](int i) {
-			if (i == 0) {
-				game->lobbySettings.players[index].spawnPoint.reset();
-				game->lobbySettings.players[index].spawnPointIndex.reset();
-			} else if (i == this->_map.startAreas.size() + 1) {
-				game->lobbySettings.players[index].spawnPoint = this->_map.startAreas[0];
-				game->lobbySettings.players[index].spawnPointIndex.reset();
-			} else {
-				game->lobbySettings.players[index].spawnPoint.reset();
-				game->lobbySettings.players[index].spawnPointIndex = i - 1;
+			if (this->_refreshing || i < 0)
+				return;
+
+			auto apply = [&](PlayerArg &arg) {
+				if (i == 0) {
+					arg.spawnPoint.reset();
+					arg.spawnPointIndex.reset();
+				} else if (static_cast<size_t>(i) == this->_map.startAreas.size() + 1) {
+					arg.spawnPoint = this->_map.startAreas.empty() ? Vector2u{0, 0} : this->_map.startAreas[0];
+					arg.spawnPointIndex.reset();
+				} else {
+					arg.spawnPoint.reset();
+					arg.spawnPointIndex = i - 1;
+				}
+			};
+
+			if (this->_network) {
+				this->_commitNet(index, apply);
+				return;
 			}
+			apply(game->lobbySettings.players[index]);
 		});
 
 		if (index == 0)
@@ -225,27 +644,31 @@ void TitleScreen::_addPlayerPanels(tgui::Panel::Ptr players, tgui::Button::Ptr s
 		players->add(p.panel, "Player" + std::to_string(index + 1));
 	}
 
-	if (game->lobbySettings.players.empty())
+	if (count == 0)
 		players->get<tgui::Panel>("AddPlayer")->setPosition(0, 10);
 	else
 		players->get<tgui::Panel>("AddPlayer")->setPosition(
 			0, tgui::Layout{
-				"Player" + std::to_string(game->lobbySettings.players.size()) + ".y + "
-				"Player" + std::to_string(game->lobbySettings.players.size()) + ".h"
+				"Player" + std::to_string(count) + ".y + "
+				"Player" + std::to_string(count) + ".h"
 			}
 		);
 }
 
 void TitleScreen::_updatePlayerList(tgui::Button::Ptr start)
 {
-	if (start)
-		start->setEnabled(!game->lobbySettings.players.empty());
-	for (size_t i = 0; i < this->_playerPanels.size(); i++) {
+	GameStartArgs &args = this->_lobbyArgs();
+
+	if (start && !this->_network)
+		start->setEnabled(!args.players.empty());
+	this->_refreshing = true;
+	for (size_t i = 0; i < this->_playerPanels.size() && i < args.players.size(); i++) {
 		auto &p = this->_playerPanels[i];
-		auto &pl = game->lobbySettings.players[i];
+		auto &pl = args.players[i];
 		HSLColor c = pl.color;
 		c.l /= 2;
 		Color color = c.toRGB();
+		bool editable = true;
 
 		p.color->getRenderer()->setBackgroundColor(color);
 		p.color->getRenderer()->setBackgroundColorDisabled(color);
@@ -255,7 +678,23 @@ void TitleScreen::_updatePlayerList(tgui::Button::Ptr start)
 		p.color->getRenderer()->setBackgroundColorDownHover(color);
 		p.color->getRenderer()->setBackgroundColorFocused(color);
 		p.color->getRenderer()->setBackgroundColorHover(color);
-		p.player->setText("Player " + std::to_string(i + 1));
+		if (this->_network && i < this->_netPlayers.size()) {
+			const Lobby::LobbyPlayer &slot = this->_netPlayers[i];
+			std::string text = slot.name;
+
+			if (slot.admin)
+				text += " (admin)";
+			if (game->lobby && slot.id == game->lobby->myId())
+				text += " (you)";
+			p.player->setText(text);
+			editable = game->lobby && (slot.id == game->lobby->myId() || game->lobby->isAdmin());
+		} else
+			p.player->setText("Player " + std::to_string(i + 1));
+		p.player->setEnabled(!this->_network);
+		p.faction->setEnabled(editable);
+		p.color->setEnabled(editable);
+		p.team->setEnabled(editable);
+		p.spawn->setEnabled(editable);
 		p.faction->setSelectedItemById(pl.faction);
 		p.team->setSelectedItemByIndex(pl.team);
 		if (pl.spawnPoint)
@@ -265,6 +704,9 @@ void TitleScreen::_updatePlayerList(tgui::Button::Ptr start)
 		else
 			p.spawn->setSelectedItemByIndex(0);
 	}
+	this->_refreshing = false;
+	if (this->_network)
+		this->_applyNetControls();
 }
 
 void TitleScreen::_placeMapsInPanel()
@@ -324,6 +766,12 @@ void TitleScreen::_initMapSelect()
 		name->setPosition({ "(&.w - w) / 2", "&.h - h - 25" });
 		name->setSize({ "100% - 20", 20});
 		name->onClick([this, &map] {
+			if (this->_network) {
+				if (game->lobby && game->lobby->hasJoined())
+					game->lobby->changeSettings(map.path, game->lobby->lobby().settings);
+				this->_initLobby();
+				return;
+			}
 			game->lobbySettings.map = map.path;
 			this->_map.load(game->lobbySettings.map);
 			this->_initLobby();
@@ -368,8 +816,12 @@ void TitleScreen::_initLobby()
 	panel->add(addPlayer);
 	panel->setPosition(0, 10);
 	players->add(panel, "AddPlayer");
+	if (this->_network)
+		panel->setVisible(false);
 	this->_addPlayerPanels(players, start);
 	addPlayer->onClick([this, players, start] {
+		if (this->_network)
+			return;
 		auto list = game->modManager.getFactionList();
 		auto it = std::ranges::find_if(list, [] (const std::string &id){
 			return game->modManager.getFaction(id).isSelectable();
@@ -390,7 +842,13 @@ void TitleScreen::_initLobby()
 		this->_addPlayerPanels(players, start);
 		this->_updatePlayerList(start);
 	});
-	start->onClick([] {
+	start->onClick([this] {
+		if (this->_network) {
+			if (game->lobby && game->lobby->isAdmin())
+				game->lobby->requestStart();
+			return;
+		}
+
 		auto params = new InGameArguments();
 
 		params->reportProgressA = [](const std::string &){};
@@ -401,6 +859,10 @@ void TitleScreen::_initLobby()
 		game->scene.switchScene("in_game", params);
 	});
 	leave->onClick([this] {
+		if (this->_network) {
+			this->_leaveNetLobby();
+			return;
+		}
 		game->lobbySettingsValid = false;
 		this->_initTitle();
 	});
@@ -409,7 +871,8 @@ void TitleScreen::_initLobby()
 	});
 
 	this->_updatePlayerList(start);
-	this->_updateMapLobby(map, size, name, origin, author, objects, mapPanel->getSize());
+	if (this->_map.preview.getSize().x != 0)
+		this->_updateMapLobby(map, size, name, origin, author, objects, mapPanel->getSize());
 }
 
 void TitleScreen::_openReplayDialog(const std::string &scene)
@@ -452,7 +915,16 @@ void TitleScreen::_openColorWindow(size_t i)
 	auto slider = ColorSliderWidget::create(true);
 	auto picture = tgui::Picture::create();
 	auto panel = tgui::Panel::create();
-	auto c = [this] {
+	const PlayerArg &current = this->_lobbyArgs().players[i];
+	auto pending = std::make_shared<HSLColor>(current.color);
+	auto sent = std::make_shared<bool>(false);
+	auto c = [this, i, pending, sent] {
+		if (this->_network && !*sent) {
+			*sent = true;
+			this->_commitNet(i, [&](PlayerArg &arg) {
+				arg.color = *pending;
+			});
+		}
 		this->_anim = 0;
 		this->_animTimer = 0;
 		this->_plane.reset();
@@ -463,11 +935,11 @@ void TitleScreen::_openColorWindow(size_t i)
 	win->setTitle("Edit color");
 	panel->getRenderer()->setBackgroundColor(tgui::Color{0x80, 0x80, 0x80});
 	this->_animShowing.emplace(
-		game->modManager.getFaction(game->lobbySettings.players[i].faction),
+		game->modManager.getFaction(current.faction),
 		picture
 	);
 	for (auto &anim : this->_animShowing->first.getPreview())
-		anim.setColor(game->lobbySettings.players[i].color);
+		anim.setColor(current.color);
 	win->add(plane);
 	win->add(slider);
 	win->add(panel);
@@ -481,14 +953,14 @@ void TitleScreen::_openColorWindow(size_t i)
 
 	plane->setPosition({10, 10});
 	plane->setSize({ 350, 350});
-	plane->setColor(game->lobbySettings.players[i].color);
+	plane->setColor(current.color);
 	slider->setPosition({370, 10});
 	slider->setSize({ 20, 350});
-	slider->setColor(game->lobbySettings.players[i].color);
+	slider->setColor(current.color);
 	panel->setPosition({410, 10});
 	panel->setSize({"&.w - x - 10", 350});
 
-	plane->onChanged([this, i, s = std::weak_ptr(slider)](const HSLColor &hcolor){
+	plane->onChanged([this, i, pending, s = std::weak_ptr(slider)](const HSLColor &hcolor){
 		for (auto &anim : this->_animShowing->first.getPreview())
 			anim.setColor(hcolor);
 		s.lock()->setColor(hcolor);
@@ -507,9 +979,11 @@ void TitleScreen::_openColorWindow(size_t i)
 		p.color->getRenderer()->setBackgroundColorDownHover(color);
 		p.color->getRenderer()->setBackgroundColorFocused(color);
 		p.color->getRenderer()->setBackgroundColorHover(color);
-		game->lobbySettings.players[i].color = hcolor;
+		*pending = hcolor;
+		if (!this->_network)
+			game->lobbySettings.players[i].color = hcolor;
 	});
-	slider->onChanged([this, i, s = std::weak_ptr(plane)](const HSLColor &hcolor){
+	slider->onChanged([this, i, pending, s = std::weak_ptr(plane)](const HSLColor &hcolor){
 		for (auto &anim : this->_animShowing->first.getPreview())
 			anim.setColor(hcolor);
 		s.lock()->setColor(hcolor);
@@ -528,7 +1002,9 @@ void TitleScreen::_openColorWindow(size_t i)
 		p.color->getRenderer()->setBackgroundColorDownHover(color);
 		p.color->getRenderer()->setBackgroundColorFocused(color);
 		p.color->getRenderer()->setBackgroundColorHover(color);
-		game->lobbySettings.players[i].color = hcolor;
+		*pending = hcolor;
+		if (!this->_network)
+			game->lobbySettings.players[i].color = hcolor;
 	});
 }
 
@@ -571,7 +1047,20 @@ TitleScreen::TitleScreen(std::optional<std::string> message, std::optional<std::
 {
 	this->_panel = tgui::Panel::create({"100%", "100%"});
 	this->_panel->getRenderer()->setBackgroundColor(tgui::Color::Black);
-	if (game->lobbySettingsValid) {
+	if (game->lobby && game->lobby->wasDropped()) {
+		game->lobby.reset();
+		game->lobbyServer.reset();
+		game->hosting = false;
+		this->_initTitle();
+		if (!message)
+			message = "Disconnected from the lobby";
+	} else if (game->lobby && game->lobby->hasJoined()) {
+		this->_bindLobby();
+		this->_showNetLobby();
+	} else if (game->lobby) {
+		this->_bindLobby();
+		this->_initConnecting(game->lobby->spectating() ? "Waiting for the match to end" : "Connecting...");
+	} else if (game->lobbySettingsValid && !connect) {
 		if (game->lobbySettings.map.empty())
 			game->lobbySettings.map = "d2k:maps/0PLAY0";
 		this->_map.load(game->lobbySettings.map);
@@ -584,7 +1073,30 @@ TitleScreen::TitleScreen(std::optional<std::string> message, std::optional<std::
 		this->_joinLobby(connect->first, connect->second);
 }
 
-TitleScreen::~TitleScreen() = default;
+TitleScreen::~TitleScreen()
+{
+	if (this->_leavePending && game) {
+		this->_unbindLobby();
+		this->_lobby.reset();
+		game->lobby.reset();
+		game->lobbyServer.reset();
+		game->hosting = false;
+		return;
+	}
+
+	std::function<void (uint8_t)> peerLeft;
+
+	if (game && game->net && game->lobby) {
+		auto net = game->net;
+
+		peerLeft = [net](uint8_t id) {
+			net->peerLeft(id);
+		};
+	}
+	this->_unbindLobby();
+	if (peerLeft && game && game->lobby)
+		game->lobby->onPlayerLeft = std::move(peerLeft);
+}
 
 void TitleScreen::render() const
 {
@@ -597,6 +1109,24 @@ void TitleScreen::renderAbove() const
 
 void TitleScreen::update()
 {
+	if (this->_leavePending) {
+		std::optional<std::string> message = std::move(this->_leaveMessage);
+
+		this->_leavePending = false;
+		this->_leaveMessage.reset();
+		this->_network = false;
+		this->_lobby.reset();
+		if (game->lobby)
+			game->lobby.reset();
+		game->lobbyServer.reset();
+		game->hosting = false;
+		this->_initTitle();
+		if (message && !message->empty())
+			dispMsg(*this->_panel, "Error", *message);
+		return;
+	}
+	if (this->_network)
+		this->_applyNetControls();
 	game->screen->setMouseCursorVisible(true);
 	game->screen->setMouseCursorGrabbed(false);
 	if (this->_animShowing) {

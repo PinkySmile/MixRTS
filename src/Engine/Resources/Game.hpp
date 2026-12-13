@@ -81,6 +81,8 @@ struct MYDLL_API Game {
 	SceneManager scene;
 	ModManager modManager;
 	std::shared_ptr<Lobby::ClientConnection> lobby;
+	//! In-process lobby server started from the title screen. Updated from the main loop so it keeps running during a match.
+	std::shared_ptr<Lobby::ServerConnection> lobbyServer;
 	std::shared_ptr<Netplay::Connection> net;
 	Vector2u mousePos;
 	sol::state lua;

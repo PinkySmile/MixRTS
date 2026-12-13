@@ -30,6 +30,7 @@
 #include "Data/Projectile.hpp"
 #include "Data/Mod.hpp"
 #include "Network/Lobby/ClientConnection.hpp"
+#include "Network/Lobby/ServerConnection.hpp"
 #include "Network/Game/Connection.hpp"
 #include "Data/CursorAnimation.hpp"
 #include "SFML/Sound.hpp"
@@ -270,5 +271,7 @@ Game::Game(
 #endif
 Game::~Game()
 {
+	// The scene ends the match and tells the lobby. That has to happen before the lobby connection is destroyed.
+	this->scene.reset();
 	this->gui.removeAllWidgets();
 }

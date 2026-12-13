@@ -46,6 +46,7 @@ struct StateLoadContext;
 struct StateSaveContext;
 namespace Lobby {
 	class ClientConnection;
+	class ServerConnection;
 }
 namespace Netplay {
 	class Connection;

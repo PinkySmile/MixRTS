@@ -2,6 +2,7 @@
 // Created by PinkySmile on 29/11/2026.
 //
 
+#include <exception>
 #include <string>
 #include "Connection.hpp"
 #include "Network/Exceptions.hpp"
@@ -65,11 +66,15 @@ namespace Lobby {
 	{
 		Remote &remote = *it->second;
 
-		this->_onRemoteRemoved(remote);
-		if (remote.onDisconnect)
-			remote.onDisconnect(remote);
-		if (this->onDisconnect)
-			this->onDisconnect(remote);
+		try {
+			this->_onRemoteRemoved(remote);
+			if (remote.onDisconnect)
+				remote.onDisconnect(remote);
+			if (this->onDisconnect)
+				this->onDisconnect(remote);
+		} catch (const std::exception &error) {
+			game->logger.error(std::string("Disconnect handler failed: ") + error.what());
+		}
 		it = this->_remotes.erase(it);
 	}
 

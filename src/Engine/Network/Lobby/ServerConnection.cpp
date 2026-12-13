@@ -5,6 +5,11 @@
 #include <algorithm>
 #include <cstring>
 #include <utility>
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 #include "ServerConnection.hpp"
 #include "version.h"
 #include "Data/Map.hpp"
@@ -16,6 +21,32 @@
 #include "Resources/Game.hpp"
 
 namespace Lobby {
+	sf::Socket::Status ServerConnection::ListeningSocket::listen(unsigned short port)
+	{
+#ifdef _WIN32
+		return sf::TcpListener::listen(port);
+#else
+		this->close();
+		this->create(sf::IpAddress::Type::IpV4);
+
+		int reuse = 1;
+
+		if (setsockopt(this->getNativeHandle(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) == -1)
+			return sf::Socket::Status::Error;
+
+		sockaddr_in address{};
+
+		address.sin_family = AF_INET;
+		address.sin_addr.s_addr = htonl(INADDR_ANY);
+		address.sin_port = htons(port);
+		if (::bind(this->getNativeHandle(), reinterpret_cast<sockaddr *>(&address), sizeof(address)) == -1)
+			return sf::Socket::Status::Error;
+		if (::listen(this->getNativeHandle(), SOMAXCONN) == -1)
+			return sf::Socket::Status::Error;
+		return sf::Socket::Status::Done;
+#endif
+	}
+
 	void ServerConnection::host(unsigned short port)
 	{
 		this->host(port, port);
@@ -42,6 +73,16 @@ namespace Lobby {
 	unsigned short ServerConnection::getUdpPort() const
 	{
 		return this->_udp.v4Port();
+	}
+
+	bool ServerConnection::releaseWhenEmpty() const
+	{
+		return this->_occupied && this->_players.empty() && this->_spectators.empty();
+	}
+
+	bool ServerConnection::hostLeft() const
+	{
+		return this->_hostLeft;
 	}
 
 	uint32_t ServerConnection::_newMagic()
@@ -383,10 +424,13 @@ namespace Lobby {
 		record.arg.color = color;
 		record.arg.team = static_cast<char>(this->_order.size());
 		record.arg.control = true;
+		this->_occupied = true;
 		record.admin = this->_order.empty();
 		record.maps = std::move(maps);
 		if (record.admin)
 			this->_admin = record.id;
+		if (this->_hostId == 0)
+			this->_hostId = record.id;
 		this->_order.push_back(record.id);
 		this->_players.emplace(record.id, record);
 		remote.connectPhase = CONNECTION_STATE_CONNECTED;
@@ -567,6 +611,8 @@ namespace Lobby {
 
 		ProtoLobby::PacketPlayerLeft left(id);
 
+		if (id == this->_hostId)
+			this->_hostLeft = true;
 		this->_broadcast(&left, sizeof(left), id);
 		if (wasAdmin)
 			this->_promoteAdmin();
@@ -606,6 +652,7 @@ namespace Lobby {
 			spectator.color = packet.color.get();
 			spectator.maps = std::move(maps);
 			remote.connectPhase = CONNECTION_STATE_CONNECTED;
+			this->_occupied = true;
 			this->_spectators.emplace(remote.id, std::move(spectator));
 			this->_send(remote, start.get(), static_cast<uint32_t>(start->packetSize()));
 			return this->_sendSpectate(remote.id);
@@ -615,13 +662,18 @@ namespace Lobby {
 
 	void ServerConnection::_handlePacket(Remote &remote, ProtoLobby::PacketPlayerUpdate &packet, size_t size)
 	{
-		auto it = this->_players.find(remote.id);
-
-		if (it == this->_players.end())
+		if (!this->_players.contains(remote.id))
 			return this->_error(remote, ProtoCommon::ERROR_UNEXPECTED_OPCODE, ProtoLobby::OPCODE_PLAYER_UPDATE, size);
 		if (this->_gameRunning)
 			return this->_error(remote, ProtoCommon::ERROR_GAME_ALREADY_STARTED, ProtoLobby::OPCODE_PLAYER_UPDATE, size);
 
+		// A client updates itself. The admin may name another joined player in the id field.
+		uint8_t target = remote.id;
+
+		if (this->_isAdmin(remote.id) && this->_players.contains(packet.player))
+			target = packet.player;
+
+		auto it = this->_players.find(target);
 		PlayerArg arg = packet.data.get();
 
 		if (!this->_assets.factions.contains(arg.faction))
@@ -635,7 +687,7 @@ namespace Lobby {
 
 		std::string name = ProtoLobby::fixedString(packet.data.name, sizeof(packet.data.name));
 
-		if (!name.empty())
+		if (target == remote.id && !name.empty())
 			it->second.name = std::move(name);
 		arg.control = true;
 		it->second.arg = std::move(arg);

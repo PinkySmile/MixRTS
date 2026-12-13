@@ -55,7 +55,7 @@ namespace Netplay
 		void update();
 		//! Loading finished. Sends GAME_READY. The timeout does not run before this.
 		void notifyLoaded();
-		//! A lobby PLAYER_LEFT. Aborts if that id is one of the match peers.
+		//! A lobby PLAYER_LEFT. A peer of the running match is surrendered. Anyone else is ignored.
 		void peerLeft(uint8_t lobbyId);
 
 		void send(const std::vector<ReplayAction> &actions) override;
@@ -93,6 +93,9 @@ namespace Netplay
 			bool haveDelay = false;
 			uint32_t reportedRtt = 0;
 			bool quit = false;
+			//! Dropped out of the match. The next receive yields one surrender, then empty ticks.
+			bool left = false;
+			bool surrenderQueued = false;
 			uint32_t quitTick = 0;
 			uint32_t ackedByThem = 0;
 			uint32_t nextInput = 1;
@@ -131,6 +134,7 @@ namespace Netplay
 		void _tryRun();
 		void _checkReady();
 		void _abort(const std::string &reason);
+		void _markLeft(Peer &peer);
 		void _desync(uint32_t tick, uint64_t computed, uint64_t received);
 		void _dispatch(Peer &peer, const char *data, size_t size);
 		void _handleInput(Peer &peer, const ProtoGame::PacketGameInput &packet, size_t size);

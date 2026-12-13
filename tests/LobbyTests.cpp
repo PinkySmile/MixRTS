@@ -323,6 +323,7 @@ TEST_F(LobbyTest, AdminLeavePromotesNextPlayer)
 	ASSERT_TRUE(pump(server, {&admin, &other}, [&] { return left && other.isAdmin() && other.players().size() == 1; }));
 	EXPECT_EQ(*left, adminId);
 	EXPECT_FALSE(other.players().contains(adminId));
+	EXPECT_TRUE(server.hostLeft());
 }
 
 TEST_F(LobbyTest, GameEndUnlocksLobby)
@@ -605,4 +606,57 @@ TEST_F(LobbyTest, SpectatorToSpectatorForwardIsRejected)
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 	EXPECT_TRUE(dropped->queue.empty());
+}
+
+TEST_F(LobbyTest, ConnectToClosedPortFails)
+{
+	unsigned short port;
+	{
+		sf::TcpListener listener;
+
+		ASSERT_EQ(listener.listen(sf::Socket::AnyPort), sf::Socket::Status::Done);
+		port = listener.getLocalPort();
+	}
+
+	Lobby::ClientConnection client;
+	std::string reason;
+
+	client.onConnectFailed = [&](const std::string &why) {
+		reason = why;
+	};
+	client.connect(sf::IpAddress::LocalHost, port, "Ada", HSLColor{1, 2, 3});
+
+	auto start = std::chrono::steady_clock::now();
+
+	while (reason.empty()) {
+		client.update();
+		if (std::chrono::steady_clock::now() - start > std::chrono::seconds(12))
+			break;
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	EXPECT_FALSE(reason.empty());
+	EXPECT_FALSE(client.hasJoined());
+	EXPECT_FALSE(client.isConnecting());
+}
+
+TEST_F(LobbyTest, PortCanBeReboundAfterTheLobbyCloses)
+{
+	unsigned short port;
+
+	{
+		Lobby::ServerConnection server;
+		Lobby::ClientConnection client;
+		std::vector<Lobby::ClientConnection *> clients;
+
+		server.host(0);
+		port = server.getPort();
+		ASSERT_TRUE(connectAndJoin(server, clients, client, "Ada", HSLColor{1, 2, 3}));
+		client.leave();
+		ASSERT_TRUE(pump(server, clients, [&] { return server.releaseWhenEmpty(); }));
+	}
+
+	Lobby::ServerConnection again;
+
+	EXPECT_NO_THROW(again.host(port));
+	EXPECT_EQ(again.getPort(), port);
 }
