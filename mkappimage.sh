@@ -67,5 +67,5 @@ ln -s usr/share/applications/mixrts.desktop "$OUTPUT/mixrts.desktop"
 	fi
 done
 rm -f mixrts.AppImage
-ARCH=x86_64 appimagetool "$OUTPUT" mixrts.AppImage
+ARCH=x86_64 appimagetool "$OUTPUT" mixrts.AppImage || exit
 rm -rf "$OUTPUT"
