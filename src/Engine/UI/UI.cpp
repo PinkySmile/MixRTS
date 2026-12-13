@@ -38,6 +38,21 @@ static bool isMouseOverUI(const tgui::Container::Ptr &base = nullptr)
 	return false;
 }
 
+//! Promoting a building is offered once a queue has several structures and this one is not already primary.
+//! The maps must be read with find. operator[] inserts a default entry, and this runs from the local UI
+//! only, so that entry would be part of the next checksum on one machine and the match would desync.
+static bool canPromotePrimary(const PlayerState &state, const GameObject *obj, const std::string &queue)
+{
+	auto buildings = state.queueBuildings.find(queue);
+
+	if (buildings == state.queueBuildings.end() || buildings->second.size() <= 1)
+		return false;
+
+	auto primary = state.primaryBuildings.find(queue);
+
+	return primary == state.primaryBuildings.end() || primary->second != obj;
+}
+
 std::string UI::EVAToString(EVASound snd)
 {
 	switch (snd) {
@@ -768,7 +783,7 @@ void UI::_updateCursorNormal()
 							this->_cursor = CURSOR_NO_DEPLOY;
 						return;
 					} else if (auto &gq = obj->getGivenQueue()) {
-						if (this->ownerState->queueBuildings[*gq].size() > 1 && this->ownerState->primaryBuildings[*gq] != obj) {
+						if (canPromotePrimary(*this->ownerState, obj, *gq)) {
 							this->_cursor = CURSOR_DEPLOY;
 							return;
 						}
@@ -1123,7 +1138,7 @@ void UI::_tileClickedNormal()
 						this->_eventQueue.emplace_back(DeployUnitEvent{obj->index});
 					return;
 				} else if (auto &gq = obj->getGivenQueue()) {
-					if (this->ownerState->queueBuildings[*gq].size() > 1 && this->ownerState->primaryBuildings[*gq] != obj) {
+					if (canPromotePrimary(*this->ownerState, obj, *gq)) {
 						this->_eventQueue.emplace_back(SetPrimaryEvent{obj->index});
 						return;
 					}

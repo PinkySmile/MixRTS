@@ -875,14 +875,19 @@ void Player::_handleUiEvent(const UI::SetPrimaryEvent &event)
 	GameObject *building = this->parent.getObjectById(event.index);
 	std::optional<std::string> gq = building->getGivenQueue();
 	assert_exp(gq);
-	GameObject *old = this->state.primaryBuildings[*gq];
+	auto oldIt = this->state.primaryBuildings.find(*gq);
+	GameObject *old = oldIt == this->state.primaryBuildings.end() ? nullptr : oldIt->second;
 	bool producing = false;
 
 	if (old)
 		old->setPrimary(false);
-	for (GameObject *o : this->state.queueBuildings[*gq]) {
-		producing |= o->isProducing();
-		o->producing(false);
+	auto buildings = this->state.queueBuildings.find(*gq);
+
+	if (buildings != this->state.queueBuildings.end()) {
+		for (GameObject *o : buildings->second) {
+			producing |= o->isProducing();
+			o->producing(false);
+		}
 	}
 	this->state.primaryBuildings[*gq] = building;
 	building->setPrimary();
@@ -1195,8 +1200,10 @@ void Player::onObjectLost(GameObject *obj)
 		q.erase(it);
 		if (!empty && q.empty() && !DEBUG_MODE)
 			this->lockQueue(*queue);
-		if (this->state.primaryBuildings[*queue] == obj)
-			this->state.primaryBuildings[*queue] = nullptr;
+		auto primary = this->state.primaryBuildings.find(*queue);
+
+		if (primary != this->state.primaryBuildings.end() && primary->second == obj)
+			primary->second = nullptr;
 	}
 
 	--this->state.elementsOwned[group];

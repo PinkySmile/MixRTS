@@ -127,6 +127,7 @@ struct MYDLL_API PlayerState {
 	std::map<std::string, unsigned> totalStorage;
 	std::map<std::string, unsigned> elementsOwned;
 	std::map<std::string, std::list<GameObject *>> queueBuildings;
+	//! Absent until a SetPrimaryEvent. Do not read with operator[]: that inserts a null entry into saved state.
 	std::map<std::string, GameObject *> primaryBuildings;
 	std::list<GameObject *> myObjects;
 	std::list<GameObject *> radars;
