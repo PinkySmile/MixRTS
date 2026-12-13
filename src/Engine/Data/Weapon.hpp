@@ -36,7 +36,7 @@ struct MYDLL_API WeaponProjectile {
 	std::vector<ConditionalAnim> anims;
 	std::pair<unsigned, unsigned> bounce;
 	const Effect *trail = nullptr;
-	unsigned trailInterval;
+	unsigned trailInterval = 0;
 	unsigned range = 0;
 	unsigned damageRamp = 0;
 	unsigned rampDelay = 0;
