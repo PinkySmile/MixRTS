@@ -25,6 +25,7 @@ namespace Netplay
 	static constexpr int PING_GRACE_MS = 300;
 	static constexpr uint32_t LOST_PING_RTT = 200;
 	static constexpr size_t INPUT_PACKET_LIMIT = UDP_PAYLOAD;
+	static constexpr size_t RECV_BUFFER_SIZE = 1024 * 1024;
 
 	static uint16_t readU16(const char *data)
 	{
@@ -36,7 +37,7 @@ namespace Netplay
 	Connection::Connection(std::vector<PeerEndpoint> peers, size_t localIndex, float speed) :
 		_localIndex(localIndex),
 		_speed(speed),
-		_buffer(1024 * 1024)
+		_buffer(RECV_BUFFER_SIZE)
 	{
 		this->_peers.reserve(peers.size());
 		for (PeerEndpoint &endpoint : peers) {
@@ -98,6 +99,11 @@ namespace Netplay
 
 	void Connection::_send(Peer &peer, const void *data, size_t size)
 	{
+		auto *pack = static_cast<const ProtoGame::Packet *>(data);
+
+		assert_exp(size <= RECV_BUFFER_SIZE);
+		assert_exp(size >= 1);
+		game->logger.debug("[GAME][<" + std::to_string(peer.playerIndex) + "] " + pack->toString());
 		if (!peer.transport)
 			return;
 		peer.transport->send(data, size);
@@ -340,6 +346,8 @@ namespace Netplay
 			peer.nextInput = index + 1;
 			try {
 				peer.inputs.push_back(ReplayData::decodeTickActions(blob.data(), blob.size()));
+				for (auto &action : peer.inputs.back())
+					game->logger.debug("Inject action for " + std::to_string(peer.playerIndex) + ": " + ReplayData::tickActionToString(action));
 			} catch (const std::exception &e) {
 				this->_abort(std::string("Bad input: ") + e.what());
 				return;
@@ -446,9 +454,6 @@ namespace Netplay
 
 	void Connection::_handlePacket(Peer &peer, const ProtoGame::Packet &packet, size_t size)
 	{
-		if (+packet.opcode < +ProtoCommon::OPCODE_COUNT)
-			return this->_handlePacket(peer, packet.common, size);
-
 		if (packet.opcode >= ProtoGame::OPCODE_COUNT) {
 			this->_send<ProtoCommon::PacketError>(peer, ProtoCommon::ERROR_UNEXPECTED_OPCODE, packet.opcode, size);
 			return this->_abort("Unexpected game packet");
@@ -457,6 +462,10 @@ namespace Netplay
 			this->_send<ProtoCommon::PacketError>(peer, ProtoCommon::ERROR_INVALID_DATA, packet.opcode, size);
 			return this->_abort("Invalid game packet");
 		}
+		game->logger.debug("[GAME][<" + std::to_string(peer.playerIndex) + "] " + packet.toString());
+
+		if (+packet.opcode < +ProtoCommon::OPCODE_COUNT)
+			return this->_handlePacket(peer, packet.common, size);
 		switch (packet.opcode) {
 		case ProtoGame::OPCODE_GAME_READY:
 			return this->_handlePacket(peer, packet.ready, size);

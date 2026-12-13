@@ -109,6 +109,7 @@ public:
 		const std::vector<std::vector<uint8_t>> &encodedPlayers,
 		const std::filesystem::path &path
 	);
+	static std::string tickActionToString(const ReplayAction &action);
 
 	//! Builds start parameters. Only player 0 is controlled, which is the view a replay opens on.
 	[[nodiscard]] GameStartParams toGameStartParams() const;

@@ -352,6 +352,36 @@ ReplayAction readReplayAction(BinaryReader &in)
 	}
 }
 
+std::string quoted(const std::string &value)
+{
+	return "\"" + value + "\"";
+}
+
+std::string vec2(Vector2u value)
+{
+	return "(" + std::to_string(value.x) + ", " + std::to_string(value.y) + ")";
+}
+
+std::string indices(const std::vector<unsigned> &values)
+{
+	std::string result = "[";
+
+	for (size_t i = 0; i < values.size(); i++) {
+		if (i)
+			result += ", ";
+		result += std::to_string(values[i]);
+	}
+	return result + "]";
+}
+
+std::string floatString(float value)
+{
+	std::ostringstream out;
+
+	out << value;
+	return out.str();
+}
+
 }
 
 ReplayData ReplayData::load(const std::filesystem::path &path)
@@ -664,6 +694,51 @@ bool ReplayData::saveRecovered(
 	} catch (const std::exception &) {
 		return false;
 	}
+}
+
+std::string ReplayData::tickActionToString(const ReplayAction &action)
+{
+	return std::visit([](auto &&arg) -> std::string {
+		using T = std::decay_t<decltype(arg)>;
+		if constexpr (std::is_same_v<T, UI::StartBuildEvent>)
+			return "StartBuildEvent(id=" + quoted(arg.id) + ", queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::PlaceBuildEvent>)
+			return "PlaceBuildEvent(id=" + quoted(arg.id) + ", queue=" + quoted(arg.queue) + ", position=" + vec2(arg.position) + ")";
+		else if constexpr (std::is_same_v<T, UI::CancelBuildEvent>)
+			return "CancelBuildEvent(id=" + quoted(arg.id) + ", queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::DeployUnitEvent>)
+			return "DeployUnitEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::MoveUnitEvent>)
+			return "MoveUnitEvent(indices=" + indices(arg.indices) + ", position=" + vec2(arg.position) + ")";
+		else if constexpr (std::is_same_v<T, UI::HarvestUnitEvent>)
+			return "HarvestUnitEvent(indices=" + indices(arg.indices) + ", position=" + vec2(arg.position) + ")";
+		else if constexpr (std::is_same_v<T, UI::DumpUnitEvent>)
+			return "DumpUnitEvent(indices=" + indices(arg.indices) + ", hole=" + std::to_string(arg.hole) + ")";
+		else if constexpr (std::is_same_v<T, UI::SetPrimaryEvent>)
+			return "SetPrimaryEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::RepairEvent>)
+			return "RepairEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::SellEvent>)
+			return "SellEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::AttackUnitEvent>)
+			return "AttackUnitEvent(indices=" + indices(arg.indices) + ", target=" + std::to_string(arg.target) + ")";
+		else if constexpr (std::is_same_v<T, UI::StopEvent>)
+			return "StopEvent(indices=" + indices(arg.indices) + ")";
+		else if constexpr (std::is_same_v<T, UI::OpenQueueEvent>)
+			return "OpenQueueEvent(queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::CloseQueueEvent>)
+			return "CloseQueueEvent(queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::SurrenderEvent>)
+			return std::string("SurrenderEvent(left=") + (arg.left ? "true" : "false") + ")";
+		else if constexpr (std::is_same_v<T, ScreenSizeChanged>)
+			return "ScreenSizeChanged(size=" + vec2(arg.size) + ")";
+		else if constexpr (std::is_same_v<T, SettingsChanged>)
+			return "SettingsChanged(scale=" + floatString(arg.scale) + ")";
+		else if constexpr (std::is_same_v<T, UIChanged>)
+			return "UIChanged(index=" + std::to_string(arg.index) + ")";
+		else
+			static_assert(false, "Unhandled replay action");
+	}, action);
 }
 
 CrashReplayAnchor crashReplayAnchor;

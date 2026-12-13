@@ -23,7 +23,7 @@
 
 namespace Netplay
 {
-	constexpr int MAX_INPUT_DELAY = 10;
+	constexpr int MAX_INPUT_DELAY = 120;
 
 	enum class Phase {
 		WaitingReady,

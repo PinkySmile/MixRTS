@@ -529,7 +529,19 @@ namespace ProtoLobby
 	{
 		if (size < sizeof(Opcode))
 			return false;
-		switch (packet.opcode) {
+		switch (+packet.opcode) {
+		case ProtoCommon::OPCODE_HELLO:
+			return size == sizeof(ProtoCommon::PacketHello);
+		case ProtoCommon::OPCODE_OLLEH:
+			return size == sizeof(ProtoCommon::PacketOlleh);
+		case ProtoCommon::OPCODE_PING:
+			return size == sizeof(ProtoCommon::PacketPing);
+		case ProtoCommon::OPCODE_PONG:
+			return size == sizeof(ProtoCommon::PacketPong);
+		case ProtoCommon::OPCODE_ERROR:
+			return size == sizeof(ProtoCommon::PacketError);
+		case ProtoCommon::OPCODE_QUIT:
+			return size == sizeof(ProtoCommon::PacketQuit);
 		case OPCODE_JOIN_REQUEST:
 			return packet.joinRequest.validSize(size);
 		case OPCODE_JOIN_ACCEPT:
@@ -558,25 +570,8 @@ namespace ProtoLobby
 			return packet.peerCandidates.validSize(size);
 		case OPCODE_SPECTATE:
 			return size == sizeof(PacketSpectate);
-		case OPCODE_COUNT:
-			return false;
 		default:
-			switch (static_cast<ProtoCommon::Opcode>(packet.opcode)) {
-			case ProtoCommon::OPCODE_HELLO:
-				return size == sizeof(ProtoCommon::PacketHello);
-			case ProtoCommon::OPCODE_OLLEH:
-				return size == sizeof(ProtoCommon::PacketOlleh);
-			case ProtoCommon::OPCODE_PING:
-				return size == sizeof(ProtoCommon::PacketPing);
-			case ProtoCommon::OPCODE_PONG:
-				return size == sizeof(ProtoCommon::PacketPong);
-			case ProtoCommon::OPCODE_ERROR:
-				return size == sizeof(ProtoCommon::PacketError);
-			case ProtoCommon::OPCODE_QUIT:
-				return size == sizeof(ProtoCommon::PacketQuit);
-			default:
-				return true;
-			}
+			return true;
 		}
 	}
 

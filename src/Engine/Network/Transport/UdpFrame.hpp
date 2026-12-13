@@ -18,7 +18,7 @@
 
 namespace Netplay {
 	//! Bytes of game payload in one DATA fragment. The frame header sits on top of this.
-	constexpr size_t UDP_PAYLOAD = 1200;
+	constexpr size_t UDP_PAYLOAD = 512 * 1024;
 
 	enum class UdpKind : uint8_t {
 		ServerHello = 1,

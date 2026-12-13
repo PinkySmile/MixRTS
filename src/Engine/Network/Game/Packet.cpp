@@ -252,7 +252,21 @@ namespace ProtoGame
 
 	bool hasValidSize(const Packet &packet, size_t size)
 	{
-		switch (packet.opcode) {
+		if (size < sizeof(Opcode))
+			return false;
+		switch (+packet.opcode) {
+		case ProtoCommon::OPCODE_HELLO:
+			return size == sizeof(ProtoCommon::PacketHello);
+		case ProtoCommon::OPCODE_OLLEH:
+			return size == sizeof(ProtoCommon::PacketOlleh);
+		case ProtoCommon::OPCODE_PING:
+			return size == sizeof(ProtoCommon::PacketPing);
+		case ProtoCommon::OPCODE_PONG:
+			return size == sizeof(ProtoCommon::PacketPong);
+		case ProtoCommon::OPCODE_ERROR:
+			return size == sizeof(ProtoCommon::PacketError);
+		case ProtoCommon::OPCODE_QUIT:
+			return size == sizeof(ProtoCommon::PacketQuit);
 		case OPCODE_GAME_READY:
 			return size == sizeof(PacketGameReady);
 		case OPCODE_DELAY:
