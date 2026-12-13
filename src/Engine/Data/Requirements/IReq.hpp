@@ -6,16 +6,14 @@
 #define MIXRTS_IREQ_HPP
 
 
-#include <list>
 #include <string>
-#include <unordered_map>
+#include <map>
 #include <nlohmann/json_fwd.hpp>
-#include "forward.hpp"
 
 class IReq {
 public:
 	virtual ~IReq() = default;
-	virtual bool operator()(const std::unordered_map<std::string, unsigned> &) const = 0;
+	virtual bool operator()(const std::map<std::string, unsigned> &) const = 0;
 };
 
 

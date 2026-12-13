@@ -3628,7 +3628,7 @@ unsigned GameObject::getPassFlags() const
 	return this->_passFlags;
 }
 
-const std::unordered_map<std::string, unsigned> &GameObject::getCost() const
+const std::map<std::string, unsigned> &GameObject::getCost() const
 {
 	return this->_cost;
 }

@@ -349,7 +349,7 @@ void Player::_updateSingleQueue(PlayerQueueEntry &entry)
 		return;
 
 	double percent = static_cast<double>(entry.buildProgress + 1) / entry.buildTime;
-	std::unordered_map<std::string, unsigned> expected;
+	std::map<std::string, unsigned> expected;
 	std::unordered_map<std::string, unsigned> extra;
 
 	if (entry.object)

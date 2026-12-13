@@ -108,7 +108,7 @@ private:
 	std::unordered_map<std::string, Effect> _loadedEffects;
 	std::unordered_map<std::string, Weapon> _loadedWeapons;
 	std::unordered_map<std::string, Warhead> _loadedWarheads;
-	std::unordered_map<std::string, unsigned> _startingMoney;
+	std::map<std::string, unsigned> _startingMoney;
 	std::vector<StartObject> _startingObjects;
 	std::optional<std::string> _primaryQueue;
 	std::optional<nlohmann::json> _repairAnim;
@@ -146,7 +146,7 @@ public:
 	[[nodiscard]] const std::unordered_map<std::string, Weapon> &getWeapons() const;
 	[[nodiscard]] const std::unordered_map<std::string, Warhead> &getWarheads() const;
 	[[nodiscard]] const std::unordered_map<std::string, std::vector<Animation>> &getAnimations() const;
-	[[nodiscard]] const std::unordered_map<std::string, unsigned> &getStartingMoney() const;
+	[[nodiscard]] const std::map<std::string, unsigned> &getStartingMoney() const;
 	[[nodiscard]] const std::vector<StartObject> &getStartingObjects() const;
 	[[nodiscard]] UI *createUI(UIState *state, GameManager *manager, Player *owner, MapState *map) const;
 	[[nodiscard]] const Mod &getBase() const;

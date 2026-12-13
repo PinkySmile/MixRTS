@@ -416,7 +416,9 @@ protected:
 	std::unordered_map<std::string, unsigned> _sellUnits;
 	std::unordered_map<std::string, unsigned> _sellRefund;
 	std::unordered_map<std::string, unsigned> _repairCost;
-	std::unordered_map<std::string, unsigned> _cost;
+	// Use ordered maps because the state saving part relies on consistent order.
+	// Copied over into queues which are state saved.
+	std::map<std::string, unsigned> _cost;
 	std::shared_ptr<ReqAndCombinator> _requirements;
 	std::optional<std::string> _buildQueue;
 	std::optional<std::string> _proxy;
@@ -734,7 +736,7 @@ public:
 	//! Whether this unit could stand on \a tile (in this->map coordinates)
 	//! right now: terrain, free space, stacking and crushing rules included.
 	[[nodiscard]] bool canStandOn(Vector2i tile) const;
-	[[nodiscard]] const std::unordered_map<std::string, unsigned> &getCost() const;
+	[[nodiscard]] const std::map<std::string, unsigned> &getCost() const;
 	[[nodiscard]] const std::set<Vector2i> &getCheckTiles() const;
 	[[nodiscard]] const std::optional<std::string> &getBuildQueue() const;
 

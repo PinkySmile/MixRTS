@@ -11,6 +11,8 @@
 #include "UI/CombinedUI.hpp"
 #include "UI/RollbackCombinedUI.hpp"
 
+#define SYNC_TEST_ROLLBACK 4
+
 SyncTestInGame::SyncTestInGame(ReplayData replay, std::function<void (const std::string &)> &cb) :
 	InGame(replay.toGameStartParams(), cb, [humans = replay.actions.size()](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) -> std::shared_ptr<CombinedUI> {
 		if (playerIndex >= humans)
@@ -114,7 +116,7 @@ bool SyncTestInGame::_step()
 	this->_commitCursors();
 	played.inputs = std::move(inputs);
 	this->_window.push_back(std::move(played));
-	while (this->_window.size() > Netplay::MAX_ROLLBACK)
+	while (this->_window.size() > SYNC_TEST_ROLLBACK)
 		this->_window.pop_front();
 
 	GameManager::GameStateSnapshot first;

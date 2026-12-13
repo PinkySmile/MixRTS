@@ -389,7 +389,7 @@ std::unordered_map<std::string, std::vector<Animation>> & Faction::getAnimations
 	return this->_loadedAnimations;
 }
 
-const std::unordered_map<std::string, unsigned> &Faction::getStartingMoney() const
+const std::map<std::string, unsigned> &Faction::getStartingMoney() const
 {
 	return this->_startingMoney;
 }

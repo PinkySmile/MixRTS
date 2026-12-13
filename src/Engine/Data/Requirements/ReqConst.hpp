@@ -6,10 +6,6 @@
 #define MIXRTS_REQCONST_HPP
 
 
-#include <list>
-#include <unordered_map>
-#include <nlohmann/json_fwd.hpp>
-#include "forward.hpp"
 #include "IReq.hpp"
 
 class ReqConst : public IReq {
@@ -18,7 +14,7 @@ private:
 
 public:
 	ReqConst(bool value);
-	bool operator()(const std::unordered_map<std::string, unsigned> &) const override;
+	bool operator()(const std::map<std::string, unsigned> &) const override;
 };
 
 

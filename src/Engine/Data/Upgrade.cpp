@@ -78,7 +78,7 @@ unsigned Upgrade::getLimit() const
 	return this->_limit;
 }
 
-const std::unordered_map<std::string, unsigned> &Upgrade::getCost() const
+const std::map<std::string, unsigned> &Upgrade::getCost() const
 {
 	return this->_cost;
 }

@@ -10,20 +10,17 @@
 #include "Resources/Assert.hpp"
 
 namespace {
-	void saveUnsignedMap(StateWriter &out, const std::unordered_map<std::string, unsigned> &map)
+	void saveUnsignedMap(StateWriter &out, const std::map<std::string, unsigned> &map)
 	{
-		std::vector<std::pair<std::string, unsigned>> entries(map.begin(), map.end());
-
-		std::ranges::sort(entries, [](const auto &a, const auto &b) { return a.first < b.first; });
-		out.size(entries.size());
-		for (const auto &entry : entries) {
+		for (const auto &entry : map) {
 			out.string(entry.first);
 			out.u32(entry.second);
 		}
 	}
 
-	void loadUnsignedMap(StateReader &in, std::unordered_map<std::string, unsigned> &dst)
+	void loadUnsignedMap(StateReader &in, std::map<std::string, unsigned> &dst)
 	{
+		// TODO: Check if it's faster to reconstruct the entire map from scratch
 		size_t count = in.size();
 		std::vector<std::pair<std::string, unsigned>> saved;
 		std::unordered_set<std::string> keys;
@@ -47,22 +44,15 @@ namespace {
 			dst[entry.first] = entry.second;
 	}
 
-	void saveNestedMap(StateWriter &out, const std::unordered_map<std::string, std::unordered_map<std::string, unsigned>> &map)
+	void saveNestedMap(StateWriter &out, const std::map<std::string, std::map<std::string, unsigned>> &map)
 	{
-		std::vector<std::string> keys;
-
-		keys.reserve(map.size());
-		for (const auto &entry : map)
-			keys.push_back(entry.first);
-		std::ranges::sort(keys);
-		out.size(keys.size());
-		for (const std::string &key : keys) {
-			out.string(key);
-			saveUnsignedMap(out, map.at(key));
+		for (const auto &entry : map) {
+			out.string(entry.first);
+			saveUnsignedMap(out, entry.second);
 		}
 	}
 
-	void loadNestedMap(StateReader &in, std::unordered_map<std::string, std::unordered_map<std::string, unsigned>> &dst)
+	void loadNestedMap(StateReader &in, std::map<std::string, std::map<std::string, unsigned>> &dst)
 	{
 		size_t count = in.size();
 		std::vector<std::string> keys;
@@ -102,7 +92,6 @@ namespace {
 void Player::saveState(StateSaveContext &ctx) const
 {
 	StateWriter &out = ctx.out;
-	std::vector<std::string> keys;
 
 	out.boolean(this->_lost);
 	out.boolean(this->_won);
@@ -118,48 +107,28 @@ void Player::saveState(StateSaveContext &ctx) const
 	saveObjects(ctx, this->state.myObjects);
 	saveObjects(ctx, this->state.radars);
 
-	keys.clear();
-	for (const auto &entry : this->state.queueBuildings)
-		keys.push_back(entry.first);
-	std::ranges::sort(keys);
-	out.size(keys.size());
-	for (const std::string &key : keys) {
-		out.string(key);
-		saveObjects(ctx, this->state.queueBuildings.at(key));
+	for (const auto &entry : this->state.queueBuildings) {
+		out.string(entry.first);
+		saveObjects(ctx, entry.second);
 	}
 
-	keys.clear();
-	for (const auto &entry : this->state.primaryBuildings)
-		keys.push_back(entry.first);
-	std::ranges::sort(keys);
-	out.size(keys.size());
-	for (const std::string &key : keys) {
-		out.string(key);
-		ctx.obj(this->state.primaryBuildings.at(key));
+	for (const auto &entry : this->state.primaryBuildings) {
+		out.string(entry.first);
+		ctx.obj(entry.second);
 	}
 
-	keys.clear();
-	for (const auto &entry : this->state.buildQueues)
-		keys.push_back(entry.first);
-	std::ranges::sort(keys);
-	out.size(keys.size());
-	for (const std::string &key : keys) {
-		const PlayerQueueEntry *entry = this->state.buildQueues.at(key);
+	for (const auto &pair : this->state.buildQueues) {
+		const PlayerQueueEntry *entry = pair.second;
 
-		out.string(key);
+		out.string(pair.first);
 		out.string(entry && entry->elementId ? *entry->elementId : "");
 	}
 
-	keys.clear();
-	for (const auto &entry : this->state.queues)
-		keys.push_back(entry.first);
-	std::ranges::sort(keys);
-	out.size(keys.size());
-	for (const std::string &key : keys) {
-		const PlayerQueue &queue = this->state.queues.at(key);
+	for (const auto &pair : this->state.queues) {
+		const PlayerQueue &queue = pair.second;
 		std::vector<std::string> entries;
 
-		out.string(key);
+		out.string(pair.first);
 		out.u32(queue.providers);
 		out.u32(queue.timer);
 		out.u32(queue.nb);
