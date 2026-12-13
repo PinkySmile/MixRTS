@@ -12,6 +12,7 @@
 namespace {
 	void saveUnsignedMap(StateWriter &out, const std::map<std::string, unsigned> &map)
 	{
+		out.size(map.size());
 		for (const auto &entry : map) {
 			out.string(entry.first);
 			out.u32(entry.second);
@@ -46,6 +47,7 @@ namespace {
 
 	void saveNestedMap(StateWriter &out, const std::map<std::string, std::map<std::string, unsigned>> &map)
 	{
+		out.size(map.size());
 		for (const auto &entry : map) {
 			out.string(entry.first);
 			saveUnsignedMap(out, entry.second);
@@ -107,16 +109,19 @@ void Player::saveState(StateSaveContext &ctx) const
 	saveObjects(ctx, this->state.myObjects);
 	saveObjects(ctx, this->state.radars);
 
+	out.size(this->state.queueBuildings.size());
 	for (const auto &entry : this->state.queueBuildings) {
 		out.string(entry.first);
 		saveObjects(ctx, entry.second);
 	}
 
+	out.size(this->state.primaryBuildings.size());
 	for (const auto &entry : this->state.primaryBuildings) {
 		out.string(entry.first);
 		ctx.obj(entry.second);
 	}
 
+	out.size(this->state.buildQueues.size());
 	for (const auto &pair : this->state.buildQueues) {
 		const PlayerQueueEntry *entry = pair.second;
 
@@ -124,6 +129,7 @@ void Player::saveState(StateSaveContext &ctx) const
 		out.string(entry && entry->elementId ? *entry->elementId : "");
 	}
 
+	out.size(this->state.queues.size());
 	for (const auto &pair : this->state.queues) {
 		const PlayerQueue &queue = pair.second;
 		std::vector<std::string> entries;
