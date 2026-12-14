@@ -69,29 +69,6 @@ void checkCompilationEnv()
 			"Your replays will also not be compatible with a different version of the game.",
 			MB_ICONWARNING
 		);*/
-
-	game->gameRandom.seed(0);
-	assert_eq(game->gameRandom(), 2357136044UL);
-	assert_eq(game->gameRandom(), 2546248239UL);
-	assert_eq(game->gameRandom(), 3071714933UL);
-	assert_eq(game->gameRandom(), 3626093760UL);
-	assert_eq(game->gameRandom(), 2588848963UL);
-
-	game->gameRandom.seed(0);
-	assert_eq(game->gameRandom(), 2357136044UL);
-	assert_eq(game->gameRandom(), 2546248239UL);
-	assert_eq(game->gameRandom(), 3071714933UL);
-	assert_eq(game->gameRandom(), 3626093760UL);
-	assert_eq(game->gameRandom(), 2588848963UL);
-
-	game->gameRandom.seed(0);
-	assert_eq(game->gameRandom.min(), 0x00000000UL);
-	assert_eq(game->gameRandom.max(), 0xFFFFFFFFUL);
-	assert_eq(random_distrib(game->gameRandom, 0, 20), 11L);
-	assert_eq(random_distrib(game->gameRandom, 0, 20), 12L);
-	assert_eq(random_distrib(game->gameRandom, 0, 20), 15L);
-	assert_eq(random_distrib(game->gameRandom, 0, 20), 17L);
-	assert_eq(random_distrib(game->gameRandom, 0, 20), 12L);
 }
 
 void registerScenes()

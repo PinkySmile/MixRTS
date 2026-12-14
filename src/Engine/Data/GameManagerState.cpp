@@ -155,6 +155,8 @@ void GameManager::saveState(GameStateSnapshot &out) const
 	writer.u32(this->_shakeTimer);
 	writer.u32(game->gameRandom.ser.seed);
 	writer.u32(game->gameRandom.ser.invoke_count);
+	//for (RandomWrapper::result_type c : game->gameRandom.state)
+	//	writer.u64(c);
 	writer.span(this->_map.grid.grid);
 	writer.size(this->_mapStates.size());
 	for (const MapState &state : this->_mapStates)
@@ -230,6 +232,8 @@ void GameManager::loadState(StateReader &in)
 	this->_shake.interval = in.u32();
 	this->_shake.freezeTime = in.boolean();
 	this->_shakeTimer = in.u32();
+	//for (RandomWrapper::result_type &c : game->gameRandom.state)
+	//	c = in.u64();
 
 	uint32_t savedSeed = in.u32();
 	uint32_t savedInvokes = in.u32();
@@ -252,7 +256,8 @@ void GameManager::loadState(StateReader &in)
 			continue;
 		this->_map.grid.grid[i] = terrain[i];
 		terrainChanged[i] = 1;
-		if ((previous & GRIDMASK_PATHFINDING) != (terrain[i] & GRIDMASK_PATHFINDING)) {
+		// We don't save the pixel pathfinding grid
+		/*if ((previous & GRIDMASK_PATHFINDING) != (terrain[i] & GRIDMASK_PATHFINDING)) {
 			uint32_t low = terrain[i] & GRIDMASK_PATHFINDING;
 			unsigned x = static_cast<unsigned>(i % this->_map.grid.gridSize.x);
 			unsigned y = static_cast<unsigned>(i / this->_map.grid.gridSize.x);
@@ -261,7 +266,7 @@ void GameManager::loadState(StateReader &in)
 			for (unsigned py = y * this->_map.grid.tileSize.y; py < (y + 1) * this->_map.grid.tileSize.y; py++)
 				for (unsigned px = x * this->_map.grid.tileSize.x; px < (x + 1) * this->_map.grid.tileSize.x; px++)
 					patchTerrainBits(this->_map.pathFindingGrid.grid[px + py * this->_map.pathFindingGrid.gridSize.x], low);
-		}
+		}*/
 	}
 	for (size_t i = 0; i < terrainChanged.size(); i++) {
 		if (!terrainChanged[i])
