@@ -241,8 +241,7 @@ void TitleScreen::_initConnecting(const std::string &text)
 
 void TitleScreen::_bindLobby()
 {
-	if (!game->lobby)
-		return;
+	assert_exp(game->lobby);
 
 	auto lobby = game->lobby;
 
@@ -274,6 +273,7 @@ void TitleScreen::_bindLobby()
 
 		std::string reason = error.code < ProtoCommon::errorStrings.size() ? ProtoCommon::errorStrings[error.code] : "Unknown error";
 
+		game->logger.error("Leaving lobby: " + reason);
 		if (!game->lobby || !game->lobby->hasJoined())
 			this->_leaveNetLobby(reason);
 		else
@@ -286,7 +286,7 @@ void TitleScreen::_bindLobby()
 
 void TitleScreen::_unbindLobby()
 {
-	if (!game || !game->lobby)
+	if (!game->lobby)
 		return;
 
 	Lobby::ClientConnection &lobby = *game->lobby;
@@ -308,9 +308,12 @@ void TitleScreen::_leaveNetLobby(std::optional<std::string> message)
 		return;
 	this->_leavePending = true;
 	this->_leaveMessage = std::move(message);
-	this->_unbindLobby();
-	if (game->lobby)
+	if (message)
+		game->logger.info("Leave lobby: " + *message);
+	if (game->lobby) {
+		this->_unbindLobby();
 		game->lobby->leave();
+	}
 }
 
 void TitleScreen::_openPlayDialog()
@@ -1075,7 +1078,7 @@ TitleScreen::TitleScreen(std::optional<std::string> message, std::optional<std::
 
 TitleScreen::~TitleScreen()
 {
-	if (this->_leavePending && game) {
+	if (this->_leavePending) {
 		this->_unbindLobby();
 		this->_lobby.reset();
 		game->lobby.reset();
