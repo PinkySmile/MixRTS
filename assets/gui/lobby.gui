@@ -111,7 +111,7 @@ ChatBox.ChatBox {
 ScrollablePanel.Players {
     ContentSize = (0, 0);
     HorizontalScrollbarPolicy = Automatic;
-    Position = (10, 10);
+    Position = (150, 10);
     Size = ((Map.x - 10) - x, (Settings.y - 10) - y);
     VerticalScrollbarPolicy = Automatic;
 
@@ -145,7 +145,7 @@ ScrollablePanel.Settings {
     ContentSize = (0, 0);
     HorizontalScrollbarPolicy = Automatic;
     Position = (10, (ChatBox.y - h) - 10);
-    Size = ((Map.x - 10) - x, 200);
+    Size = ((Map.x - 10) - x, 100);
     VerticalScrollbarPolicy = Automatic;
 
     Renderer {
@@ -171,6 +171,152 @@ ScrollablePanel.Settings {
             ThumbColorHover = #E6E6E6;
             TrackColor = #F5F5F5;
         }
+    }
+
+    CheckBox.ShortGame {
+        Position = (10, 10);
+        Size = (20, 20);
+        Text = "Short game";
+        TextSize = 13;
+
+        Renderer {
+            BackgroundColor = #F5F5F5;
+            BackgroundColorDisabled = #E6E6E6;
+            BackgroundColorHover = white;
+            BorderColor = #3C3C3C;
+            BorderColorDisabled = #7D7D7D;
+            BorderColorFocused = #1E1EB4;
+            BorderColorHover = black;
+            Borders = (1, 1, 1, 1);
+            CheckColor = #3C3C3C;
+            CheckColorDisabled = #7D7D7D;
+            CheckColorHover = black;
+            TextColor = #3C3C3C;
+            TextColorDisabled = #7D7D7D;
+            TextColorHover = black;
+            TextDistanceRatio = 0.2;
+            TextureChecked = None;
+            TextureCheckedDisabled = None;
+            TextureCheckedFocused = None;
+            TextureCheckedHover = None;
+            TextureUnchecked = None;
+            TextureUncheckedDisabled = None;
+            TextureUncheckedFocused = None;
+            TextureUncheckedHover = None;
+        }
+    }
+
+    CheckBox.RandomSpawn {
+        Position = (10, 40);
+        Size = (20, 20);
+        Text = "Random spawn";
+        TextSize = 13;
+
+        Renderer {
+            BackgroundColor = #F5F5F5;
+            BackgroundColorDisabled = #E6E6E6;
+            BackgroundColorHover = white;
+            BorderColor = #3C3C3C;
+            BorderColorDisabled = #7D7D7D;
+            BorderColorFocused = #1E1EB4;
+            BorderColorHover = black;
+            Borders = (1, 1, 1, 1);
+            CheckColor = #3C3C3C;
+            CheckColorDisabled = #7D7D7D;
+            CheckColorHover = black;
+            TextColor = #3C3C3C;
+            TextColorDisabled = #7D7D7D;
+            TextColorHover = black;
+            TextDistanceRatio = 0.2;
+            TextureChecked = None;
+            TextureCheckedDisabled = None;
+            TextureCheckedFocused = None;
+            TextureCheckedHover = None;
+            TextureUnchecked = None;
+            TextureUncheckedDisabled = None;
+            TextureUncheckedFocused = None;
+            TextureUncheckedHover = None;
+        }
+    }
+
+    EditBoxSlider.Speed {
+        DecimalPlaces = 2;
+        Position = (10, 68);
+        Size = (80, 25);
+
+        Renderer {
+        }
+
+        Group {
+            Size = (80, 25);
+
+            Renderer {
+            }
+
+            EditBox.EditBox {
+                Alignment = Center;
+                InputValidator = Float;
+                Size = (80, 18.75);
+                Text = "0.25";
+                TextSize = 13;
+
+                Renderer {
+                    BackgroundColor = #F5F5F5;
+                    BackgroundColorDisabled = #E6E6E6;
+                    BackgroundColorHover = white;
+                    BorderColor = #3C3C3C;
+                    BorderColorDisabled = #7D7D7D;
+                    BorderColorHover = black;
+                    Borders = (1, 1, 1, 1);
+                    CaretColor = black;
+                    CaretWidth = 1;
+                    DefaultTextColor = #A0A0A0;
+                    Padding = (0, 0, 0, 0);
+                    SelectedTextBackgroundColor = #006EFF;
+                    SelectedTextColor = white;
+                    TextColor = #3C3C3C;
+                    TextColorDisabled = #7D7D7D;
+                    Texture = None;
+                    TextureDisabled = None;
+                    TextureFocused = None;
+                    TextureHover = None;
+                }
+            }
+
+            Slider.Slider {
+                ChangeValueOnScroll = true;
+                InvertedDirection = false;
+                Maximum = 5;
+                Minimum = 0.25;
+                Position = (EditBox.left, EditBox.top + EditBox.height);
+                Size = (80, 6.25);
+                Step = 0.25;
+                Value = 0.25;
+
+                Renderer {
+                    BorderColor = #3C3C3C;
+                    BorderColorHover = black;
+                    Borders = (1, 1, 1, 1);
+                    TextureThumb = None;
+                    TextureThumbHover = None;
+                    TextureTrack = None;
+                    TextureTrackHover = None;
+                    ThumbColor = #F5F5F5;
+                    ThumbColorHover = white;
+                    TrackColor = #F5F5F5;
+                    TrackColorHover = white;
+                }
+            }
+        }
+    }
+
+    Label.Label1 {
+        AutoSize = true;
+        Position = (92, 72);
+        Renderer = &1;
+        Size = (86, 18);
+        Text = "Game speed";
+        TextSize = 13;
     }
 }
 
@@ -321,4 +467,37 @@ Button.Start {
     Size = (120, 20);
     Text = "Start game";
     TextSize = 13;
+}
+
+ScrollablePanel.Spectators {
+    ContentSize = (0, 0);
+    HorizontalScrollbarPolicy = Automatic;
+    Position = (10, 10);
+    Size = ((Players.x - 10) - x, (Settings.y - 10) - y);
+    VerticalScrollbarPolicy = Automatic;
+
+    Renderer {
+        BackgroundColor = white;
+        BorderColor = black;
+        Borders = (1, 1, 1, 1);
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
 }

@@ -47,6 +47,11 @@ namespace Lobby {
 #endif
 	}
 
+	ServerConnection::ServerConnection() :
+		_settings(game->lobbySettings.settings)
+	{
+	}
+
 	void ServerConnection::host(unsigned short port)
 	{
 		this->host(port, port);

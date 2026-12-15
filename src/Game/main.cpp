@@ -250,8 +250,6 @@ int main(int argc, char **argv)
 			config,
 			data,
 			state,
-			config / "settings.json",
-			state / "latest.log",
 			"assets/NotoSans-Regular.ttf",
 			!args.lobbyServer.has_value()
 		);

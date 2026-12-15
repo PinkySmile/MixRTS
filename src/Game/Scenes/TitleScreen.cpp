@@ -166,12 +166,15 @@ void TitleScreen::_refreshNetLobby()
 
 	auto players = this->_panel->get<tgui::Panel>("Players");
 	auto start = this->_panel->get<tgui::Button>("Start");
+	auto settings = this->_panel->get<tgui::Panel>("Settings");
 
-	if (!players || !start)
-		return;
+	assert_exp(players);
+	assert_exp(start);
+	assert_exp(settings);
 	this->_syncNetPlayers();
 	this->_addPlayerPanels(players, start);
 	this->_updatePlayerList(start);
+	this->_updateSettings(settings);
 }
 
 void TitleScreen::_onNetSettings()
@@ -712,6 +715,20 @@ void TitleScreen::_updatePlayerList(tgui::Button::Ptr start)
 		this->_applyNetControls();
 }
 
+void TitleScreen::_updateSettings(tgui::Panel::Ptr panel)
+{
+	auto &args = this->_lobbyArgs();
+	auto shortGame = panel->get<tgui::CheckBox>("ShortGame");
+	auto randomSpawn = panel->get<tgui::CheckBox>("RandomSpawn");
+	auto speed = panel->get<tgui::EditBoxSlider>("Speed");
+
+	this->_refreshing = true;
+	speed->setValue(args.settings.speed);
+	shortGame->setChecked(args.settings.shortGame);
+	randomSpawn->setChecked(args.settings.randomSpawn);
+	this->_refreshing = false;
+}
+
 void TitleScreen::_placeMapsInPanel()
 {
 	if (!this->_mapContainer)
@@ -769,13 +786,13 @@ void TitleScreen::_initMapSelect()
 		name->setPosition({ "(&.w - w) / 2", "&.h - h - 25" });
 		name->setSize({ "100% - 20", 20});
 		name->onClick([this, &map] {
+			game->lobbySettings.map = map.path;
 			if (this->_network) {
 				if (game->lobby && game->lobby->hasJoined())
 					game->lobby->changeSettings(map.path, game->lobby->lobby().settings);
 				this->_initLobby();
 				return;
 			}
-			game->lobbySettings.map = map.path;
 			this->_map.load(game->lobbySettings.map);
 			this->_initLobby();
 		});
@@ -811,6 +828,9 @@ void TitleScreen::_initLobby()
 	auto author = this->_panel->get<tgui::Label>("MapAuthor");
 	auto objects = this->_panel->get<tgui::Label>("MapObjects");
 	auto map = mapPanel->get<tgui::Picture>("MapPic");
+	auto shortGame = settings->get<tgui::CheckBox>("ShortGame");
+	auto randomSpawn = settings->get<tgui::CheckBox>("RandomSpawn");
+	auto speed = settings->get<tgui::EditBoxSlider>("Speed");
 	auto panel = tgui::Panel::create({"100%", 30});
 	auto addPlayer = tgui::Button::create("+");
 
@@ -822,6 +842,7 @@ void TitleScreen::_initLobby()
 	if (this->_network)
 		panel->setVisible(false);
 	this->_addPlayerPanels(players, start);
+	this->_updateSettings(settings);
 	addPlayer->onClick([this, players, start] {
 		if (this->_network)
 			return;
@@ -829,16 +850,20 @@ void TitleScreen::_initLobby()
 		auto it = std::ranges::find_if(list, [] (const std::string &id){
 			return game->modManager.getFaction(id).isSelectable();
 		});
+		HSLColor color = game->settings.playerColor;
+
+		if (!game->lobbySettings.players.empty())
+			color = HSLColor(
+				random_distrib(game->random, 0, 360),
+				random_distrib(game->random, 0, 1000),
+				random_distrib(game->random, 0, 1000)
+			);
 
 		game->lobbySettings.players.push_back(PlayerArg{
 			*it,
 			{},
 			{},
-			HSLColor(
-				random_distrib(game->random, 0, 360),
-				random_distrib(game->random, 0, 1000),
-				random_distrib(game->random, 0, 1000)
-			),
+			color,
 			static_cast<char>(game->lobbySettings.players.size()),
 			game->lobbySettings.players.empty()
 		});
@@ -871,6 +896,40 @@ void TitleScreen::_initLobby()
 	});
 	change->onClick([this] {
 		this->_initMapSelect();
+	});
+
+	shortGame->onChange([this](bool v) {
+		if (this->_refreshing)
+			return;
+
+		auto &args = this->_lobbyArgs();
+
+		args.settings.shortGame = v;
+		game->lobbySettings.settings.shortGame = v;
+		if (game->lobby)
+			game->lobby->changeSettings(game->lobby->lobby().map, args.settings);
+	});
+	randomSpawn->onChange([this](bool v) {
+		if (this->_refreshing)
+			return;
+
+		auto &args = this->_lobbyArgs();
+
+		args.settings.randomSpawn = v;
+		game->lobbySettings.settings.randomSpawn = v;
+		if (game->lobby)
+			game->lobby->changeSettings(game->lobby->lobby().map, args.settings);
+	});
+	speed->onValueChange([this] (float v){
+		if (this->_refreshing)
+			return;
+
+		auto &args = this->_lobbyArgs();
+
+		args.settings.speed = v;
+		game->lobbySettings.settings.speed = v;
+		if (game->lobby)
+			game->lobby->changeSettings(game->lobby->lobby().map, args.settings);
 	});
 
 	this->_updatePlayerList(start);
@@ -983,8 +1042,16 @@ void TitleScreen::_openColorWindow(size_t i)
 		p.color->getRenderer()->setBackgroundColorFocused(color);
 		p.color->getRenderer()->setBackgroundColorHover(color);
 		*pending = hcolor;
-		if (!this->_network)
+		if (!this->_network) {
 			game->lobbySettings.players[i].color = hcolor;
+			if (i == 0) {
+				game->settings.playerColor = hcolor;
+				game->settings.save();
+			}
+		} else if (i < this->_netPlayers.size() && this->_netPlayers[i].id == game->lobby->myId()) {
+			game->settings.playerColor = hcolor;
+			game->settings.save();
+		}
 	});
 	slider->onChanged([this, i, pending, s = std::weak_ptr(plane)](const HSLColor &hcolor){
 		for (auto &anim : this->_animShowing->first.getPreview())

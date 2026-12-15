@@ -26,6 +26,7 @@ struct MapInfo;
 namespace Lobby {
 	class MYDLL_API ServerConnection : public Connection {
 	public:
+		ServerConnection();
 		void host(unsigned short port);
 		void host(unsigned short tcpPort, unsigned short udpPort);
 		[[nodiscard]] unsigned short getPort() const;
@@ -74,7 +75,7 @@ namespace Lobby {
 		bool _occupied = false;
 		bool _gameRunning = false;
 		std::string _map;
-		LobbySettings _settings{2.5f, true, false};
+		LobbySettings _settings;
 		LobbyAssetChecksums _assets;
 		struct SpectatorRecord {
 			std::string name;

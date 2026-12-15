@@ -101,8 +101,6 @@ struct MYDLL_API Game {
 		const std::filesystem::path &config,
 		const std::filesystem::path &data,
 		const std::filesystem::path &state,
-		const std::filesystem::path &settingsPath,
-		const std::filesystem::path &loggerPath,
 		const std::filesystem::path &fontPath,
 		bool openWindow = true
 	);
