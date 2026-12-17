@@ -16,7 +16,7 @@ struct Args {
 	bool loadingOnly = false;
 	bool preload = false;
 	bool noLazyLoad = false;
-	float speed = 1;
+	std::optional<float> speed;
 	std::string locale = "en";
 	std::string replay;
 	std::string syncTest;
