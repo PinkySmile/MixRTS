@@ -165,7 +165,7 @@ else (NOT NO_TRACE)
 	set(EXTRA_SOURCES src/Game/Debug/CrashNone.cpp)
 endif (NOT NO_TRACE)
 
-find_package(Lua 5.5 REQUIRED)
+find_package(Lua 5.4 REQUIRED)
 include_directories(${LUA_INCLUDE_DIR})
 add_compile_definitions(LUA_VERSION_STRING="${LUA_VERSION_STRING}")
 add_subdirectory(sol2)
