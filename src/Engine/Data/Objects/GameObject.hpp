@@ -85,6 +85,7 @@ struct MYDLL_API SelfDestructOrder {};
 struct MYDLL_API DieOrder {};
 struct MYDLL_API DumpOrder {
 	GameObject *target;
+	bool automatic;
 };
 struct MYDLL_API MoveCheckOrder {
 	void (GameObject::*fail)();
@@ -627,7 +628,7 @@ public:
 	//! \param claimed Spots (tiles for grid bound units) already picked by other units asked to move aside
 	//!                at the same time. The one picked by this unit is added to it.
 	bool moveAside(const GameObject *asker, std::vector<Vector2i> *claimed = nullptr);
-	void dumpResourcesTo(GameObject *dump, bool automatic, bool straight = false);
+	void dumpResourcesTo(GameObject *dump, bool automatic);
 	void pickup(GameObject *target, Vector2f destination);
 	void deliverTo(const std::vector<GameObject *> &objects, Vector2f destination);
 	void deliverTo(const std::vector<std::string> &objects, const std::string &queue, const Position &destination, const MapState &state);
@@ -836,7 +837,7 @@ protected:
 	bool _updateOrder(const MoveCheckOrder &order);
 	bool _updateOrder(HarvestOrder &order);
 	bool _updateOrder(const HarvestCloseOrder &order);
-	bool _updateOrder(const DumpOrder &order);
+	bool _updateOrder(DumpOrder &order);
 	bool _updateOrder(const DeployOrder &order);
 	bool _updateOrder(const SelfDestructOrder &order);
 	bool _updateOrder(const AttackUnitOrder &order);
@@ -872,7 +873,8 @@ protected:
 	void _spawnUnits(const std::unordered_map<std::string, unsigned> &units);
 	void _harvestClosestResource();
 	void _dumpInClosestResourceDump();
-	void _goToClosestResourceDump();
+	//! Returns the selected target
+	GameObject *_getClosestResourceDump();
 	bool _shortenOrder(Order &o);
 	void _displayAnim(Animation &anim, Vector2f offset = {}) const;
 

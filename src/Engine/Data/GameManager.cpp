@@ -1074,11 +1074,13 @@ bool GameManager::canSpawnBuilding(size_t owner, Vector2i absPos, const std::str
 	return true;
 }
 
-void GameManager::_pushOrder(GameObject &obj, const std::string &order)
+void GameManager::_pushOrder(GameObject &obj, GameObject *spawner, const std::string &order)
 {
-	if (order == "harvest")
+	if (order == "harvest") {
+		if (spawner && !spawner->getAcceptResources().empty())
+			obj.dumpResourcesTo(spawner, true);
 		obj.harvest();
-	else
+	} else
 		assert_not_reached_msg("Unknown order '" + order + "'");
 }
 
@@ -1117,11 +1119,11 @@ GameObject *GameManager::_spawnExtra(GameObject &parent, const ExtraSpawn &extra
 	return eobj;
 }
 
-void GameManager::_onObjectSpawned(Vector2i pos, GameObject &obj)
+void GameManager::_onObjectSpawned(Vector2i pos, GameObject &obj, GameObject *spawner)
 {
 	obj.spawn(pos);
 	for (auto &order : obj.getSpawnOrders())
-		this->_pushOrder(obj, order);
+		this->_pushOrder(obj, spawner, order);
 
 	const auto &extra = obj.getExtraSpawn();
 
@@ -1241,7 +1243,7 @@ GameObject *GameManager::spawnObject(size_t owner, Vector2i absPos, const std::s
 					m.setGridBits(fullPosAbs, GRIDMASK_HAS_CONCRETE);
 				this->_liveObjects.push_back(std::unique_ptr<GameObject>(concBase.copy()));
 				this->_initObject(map, player, *this->_liveObjects.back());
-				this->_onObjectSpawned(fullPosTl, *this->_liveObjects.back());
+				this->_onObjectSpawned(fullPosTl, *this->_liveObjects.back(), nullptr);
 			}
 		}
 	}
@@ -1276,7 +1278,7 @@ noGrid:
 				}
 			}
 		}
-		this->_onObjectSpawned(absPos, *obj);
+		this->_onObjectSpawned(absPos, *obj, parent);
 
 		auto &gqueue = obj->getGivenQueue();
 		auto &bqueue = obj->getBuildQueue();
@@ -1296,7 +1298,7 @@ void GameManager::spawnCustomObject(size_t owner, Vector2i absPos, GameObject *o
 
 	this->_liveObjects.emplace_back(obj);
 	this->_initObject(map, player, *obj);
-	this->_onObjectSpawned(absPos, *obj);
+	this->_onObjectSpawned(absPos, *obj, nullptr);
 }
 
 std::vector<Faction> & GameManager::getFactions()
@@ -1722,7 +1724,6 @@ GameObject *GameManager::getClosestResourceDump(const std::vector<std::string> &
 			resourceScore = score;
 			best = &*b;
 			dist = d;
-			continue;
 		}
 	}
 	return best;

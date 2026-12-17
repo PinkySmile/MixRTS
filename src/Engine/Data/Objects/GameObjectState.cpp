@@ -111,22 +111,20 @@ namespace {
 	};
 }
 
+// TODO: Remove
 uint8_t GameObject::_moveFailId(void (GameObject::*fail)()) const
 {
 	if (fail == nullptr)
 		return MOVE_FAIL_NONE;
-	if (fail == &GameObject::_goToClosestResourceDump)
-		return MOVE_FAIL_CLOSEST_DUMP;
 	assert_not_reached_msg("MoveCheckOrder failure is not serializable");
 }
 
+// TODO: Remove
 void (GameObject::*GameObject::_moveFail(uint8_t id))()
 {
 	switch (id) {
 	case MOVE_FAIL_NONE:
 		return nullptr;
-	case MOVE_FAIL_CLOSEST_DUMP:
-		return &GameObject::_goToClosestResourceDump;
 	default:
 		assert_not_reached_msg("Unknown MoveCheckOrder failure id");
 	}
@@ -261,7 +259,7 @@ void GameObject::_loadOrder(StateLoadContext &ctx, Order &order)
 		order = HarvestCloseOrder{};
 		break;
 	case ORDER_DUMP:
-		order = DumpOrder{ctx.obj()};
+		order = DumpOrder{ctx.obj(), false};
 		break;
 	case ORDER_MOVE_CHECK: {
 		MoveCheckOrder value;

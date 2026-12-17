@@ -17,7 +17,9 @@
 #include "Resources/Game.hpp"
 #include "Debug/Profiler.hpp"
 
+// Update MoveOrder
 #define currentSpeed _gpTimerF[0]
+
 #define missileTargetX _gpTimerF[0]
 #define missileTargetY _gpTimerF[1]
 
@@ -25,10 +27,11 @@
 
 #define moveTimer _gpTimerU[0]
 #define selfDestructTimer _gpTimerU[0]
-#define dumpTimer _gpTimerU[0]
 #define harvestTimer _gpTimerU[0]
 #define cancel _gpTimerU[1]
+#define speedReset _gpTimerU[2]
 #define harvestDelaying _gpTimerU[2]
+#define dumpTimer _gpTimerU[3]
 #define blockTimer _gpTimerU[3]
 #define harvestArrived _gpTimerU[5]
 #define dropTimer _gpTimerU[12]
@@ -1910,26 +1913,12 @@ void GameObject::_dumpInClosestResourceDump()
 	this->dumpResourcesTo(nullptr, true);
 }
 
-void GameObject::_goToClosestResourceDump()
+GameObject *GameObject::_getClosestResourceDump()
 {
 	if (!this->_lastResourceDump)
 		// TODO: Harvester don't have this property set
 		this->_lastResourceDump = this->manager->getClosestResourceDump(this->_acceptResources, this->owner->state.index, this->_position + this->_size / 2);
-	if (!this->_lastResourceDump)
-		return;
-
-	auto pos = this->_lastResourceDump->getPosition() + this->_lastResourceDump->getPoint();
-
-	this->_orderQueue.emplace_front(MoveCheckOrder{
-		.fail = &GameObject::_goToClosestResourceDump,
-		.destination = pos
-	});
-	this->_orderQueue.emplace_front(MoveOrder{
-		.destination = pos,
-		.reason = MOVEREASON_DUMP,
-		.ignore = nullptr,
-		.force = false
-	});
+	return this->_lastResourceDump;
 }
 
 Vector2i GameObject::_findLandingSpot(GameObject *target, Vector2i preferredTile) const
@@ -2290,32 +2279,29 @@ bool GameObject::_updateOrder(const HarvestCloseOrder &)
 	return true;
 }
 
-bool GameObject::_updateOrder(const DumpOrder &order)
+bool GameObject::_updateOrder(DumpOrder &order)
 {
-	if (this->_firstEvent) {
-		if (order.target == nullptr || order.target->isDead()) {
-			this->_dumpInClosestResourceDump();
-			return true;
-		}
-		if (this->_lots.empty()) {
-			this->_harvestClosestResource();
-			return true;
-		}
-	} else if (this->_dumpStart) {
+	if (this->_dumpStart) {
 		if ((*this->_dump->start)() && this->_dump->start->update()) {
 			this->_dumping = true;
 			this->_dumpStart = false;
 		}
-	} else if (this->_dumpStop) {
+		return false;
+	}
+	if (this->_dumpStop) {
 		if ((*this->_dump->stop)() && this->_dump->stop->update()) {
-			if (!this->_lots.empty())
-				this->_dumpInClosestResourceDump();
-			else
-				this->_harvestClosestResource();
 			this->_dumpStop = false;
-			return true;
+			if (!this->_lots.empty()) {
+				order.target = this->_getClosestResourceDump();
+				return order.target != nullptr;
+			} else {
+				this->_harvestClosestResource();
+				return true;
+			}
 		}
-	} else if (this->_dumping) {
+		return false;
+	}
+	if (this->_dumping) {
 		if (order.target == nullptr || order.target->isDead()) {
 			this->_dumpStop = true;
 			this->_dumping = false;
@@ -2347,11 +2333,47 @@ bool GameObject::_updateOrder(const DumpOrder &order)
 				this->dumpTimer = 0;
 		} else
 			this->dumpTimer++;
-	} else if (this->_position != (order.target->getPosition() + order.target->getPoint()).to<float>()) {
 		return false;
-	} else if (!this->_updateOrder(TurnOrder{this->_dump->dir * static_cast<float>(M_PI) / 180.f - static_cast<float>(M_PI_2)})) {
-		return false;
-	} else
+	}
+	if (this->cancel)
+		return true;
+	if (order.target == nullptr || order.target->isDead()) {
+		order.target = this->_getClosestResourceDump();
+		return order.target != nullptr;
+	}
+	if (this->_lots.empty()) {
+		this->_harvestClosestResource();
+		return true;
+	}
+
+	Vector2i pos = order.target->getPosition() + order.target->getPoint();
+
+	if (this->_position.to<int>() != pos) {
+		if (this->moveTimer) {
+			this->moveTimer--;
+			return false;
+		}
+		if (!this->speedReset) {
+			this->currentSpeed = this->_speed;
+			this->speedReset = true;
+		}
+
+		MoveResult result = this->_updateMove(MoveOrder{
+			.destination = pos,
+			.reason = order.automatic ? MOVEREASON_DUMP : MOVEREASON_DUMP_COMMAND,
+			.ignore = nullptr,
+			.force = false
+		});
+
+		if (result != MOVE_IN_PROGRESS)
+			this->speedReset = false;
+		if (result == MOVE_DEST_BLOCKED)
+			this->moveTimer = 150;
+	} else if (!this->_updateOrder(TurnOrder{
+		.angle = static_cast<float>(this->_dump->dir * M_PI / 180.f - M_PI_2)
+	}))
+		;
+	else
 		this->_dumpStart = true;
 	return false;
 }
@@ -3757,7 +3779,7 @@ bool GameObject::_rollCloakFailure() const
 		return false;
 	if (s.recloakChance <= 0)
 		return true;
-	return random_distrib(game->gameRandom, 0, 9999) >= static_cast<int64_t>(s.recloakChance * 10000);
+	return random_distrib(game->gameRandom, 0, 9999) >= static_cast<uint64_t>(s.recloakChance * 10000);
 }
 
 void GameObject::_startCloakAttempt()
@@ -4270,7 +4292,7 @@ bool GameObject::moveAside(const GameObject *asker, std::vector<Vector2i> *claim
 	return true;
 }
 
-void GameObject::dumpResourcesTo(GameObject *dump, bool automatic, bool straight)
+void GameObject::dumpResourcesTo(GameObject *dump, bool automatic)
 {
 	if (!dump)
 		dump = this->_lastResourceDump;
@@ -4278,15 +4300,7 @@ void GameObject::dumpResourcesTo(GameObject *dump, bool automatic, bool straight
 		this->_lastResourceDump = dump;
 	if (!dump)
 		return;
-
-	auto pos = dump->getPosition() + dump->getPoint();
-
-	this->moveTo(pos, automatic ? MOVEREASON_DUMP : MOVEREASON_DUMP_COMMAND, straight);
-	this->_orderQueue.emplace_back(MoveCheckOrder{
-		.fail = &GameObject::_goToClosestResourceDump,
-		.destination = pos
-	});
-	this->_orderQueue.emplace_back(DumpOrder{.target = dump});
+	this->_orderQueue.emplace_back(DumpOrder{ .target = dump, .automatic = automatic });
 }
 
 void GameObject::pickup(GameObject *target, Vector2f destination)

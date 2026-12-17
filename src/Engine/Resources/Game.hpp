@@ -43,7 +43,7 @@ enum LoadingStrategy {
 	LOADING_ALL
 };
 
-struct Settings {
+struct MYDLL_API Settings {
 private:
 	std::filesystem::path _path;
 
