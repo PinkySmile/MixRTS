@@ -2302,9 +2302,10 @@ bool GameObject::_updateOrder(DumpOrder &order)
 		return false;
 	}
 	if (this->_dumping) {
-		if (order.target == nullptr || order.target->isDead()) {
+		if (order.target == nullptr || order.target->isDead() || order.target->owner->state.team != this->owner->state.team) {
 			this->_dumpStop = true;
 			this->_dumping = false;
+			this->unlinkFromParent();
 			return false;
 		}
 		if (this->dumpTimer == this->_dump->delay) {
@@ -2329,6 +2330,7 @@ bool GameObject::_updateOrder(DumpOrder &order)
 			if (this->_lots.empty() || this->cancel) {
 				this->_dumpStop = true;
 				this->_dumping = false;
+				this->unlinkFromParent();
 			} else
 				this->dumpTimer = 0;
 		} else
@@ -2373,8 +2375,10 @@ bool GameObject::_updateOrder(DumpOrder &order)
 		.angle = static_cast<float>(this->_dump->dir * M_PI / 180.f - M_PI_2)
 	}))
 		;
-	else
+	else {
 		this->_dumpStart = true;
+		this->linkTo(order.target);
+	}
 	return false;
 }
 
@@ -3082,6 +3086,13 @@ void GameObject::update()
 			if (attack->target && attack->target->isDisposable())
 				attack->target = nullptr;
 	}
+
+	auto itLink = std::ranges::remove_if(this->linkChildren, [](const GameObject *obj){
+		return obj->isDisposable();
+	});
+	this->linkChildren.erase(itLink.begin(), itLink.end());
+	if (this->linkParent && this->linkParent->isDisposable())
+		this->linkParent = nullptr;
 	if (this->_dumping && (*this->_dump->during)())
 		this->_dump->during->update();
 	if (!this->_harvestAnims.empty() && this->_harvesting) {
@@ -3242,6 +3253,21 @@ void GameObject::render(int layer)
 		if (this->_producing && this->_producingAnim && (*this->_producingAnim)() && layer == this->_producingAnim->getLayer())
 			this->_displayAnim(this->_producingAnim->getAnim());
 	}
+}
+
+void GameObject::linkTo(GameObject *parent)
+{
+	assert_exp(this->linkParent == nullptr);
+	this->linkParent = parent;
+	parent->linkChildren.push_back(this);
+}
+
+void GameObject::unlinkFromParent()
+{
+	if (this->linkParent == nullptr)
+		return;
+	this->linkParent->linkChildren.erase(std::ranges::find(this->linkParent->linkChildren, this));
+	this->linkParent = nullptr;
 }
 
 void GameObject::setPosition(const Vector2f &pos)
@@ -4760,6 +4786,8 @@ void GameObject::setOwner(Player *player, unsigned time, unsigned timeDecOnAtk)
 		this->_takeControlTime = 0;
 	old->onObjectLost(this);
 	player->onObjectGained(this);
+	for (GameObject *const obj : this->linkChildren)
+		obj->setOwner(player, 0, 0);
 }
 
 void GameObject::spawn(const Vector2f &spawnPoint)

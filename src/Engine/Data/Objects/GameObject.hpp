@@ -592,9 +592,14 @@ public:
 	);
 	virtual ~GameObject();
 
+	GameObject *linkParent = nullptr;
+	std::vector<GameObject *> linkChildren;
+
 	virtual GameObject *copy() const;
 	virtual void update();
 	virtual void render(int layer);
+	void linkTo(GameObject *parent);
+	void unlinkFromParent();
 	void setColor(const HSLColor &color);
 	bool canDeploy() const;
 	bool isDeployable() const;
