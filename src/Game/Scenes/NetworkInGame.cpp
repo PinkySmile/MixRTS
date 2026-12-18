@@ -157,6 +157,13 @@ void NetworkInGame::_saveDesyncState(uint32_t tick)
 		return;
 	}
 	this->_writeSnapshot(*snapshot, "desync-" + std::to_string(tick));
+
+	snapshot = this->_rollback->checksumState(tick - Netplay::CHECKSUM_INTERVAL);
+	if (!snapshot) {
+		game->logger.error("No retained state for previous desync tick " + std::to_string(tick));
+		return;
+	}
+	this->_writeSnapshot(*snapshot, "desync-" + std::to_string(tick) + "-previous");
 }
 
 void NetworkInGame::_leaveMatch()

@@ -22,7 +22,11 @@
 namespace Netplay
 {
 	constexpr uint32_t MAX_ROLLBACK = 20;
-	constexpr uint32_t CHECKSUM_INTERVAL = 20;
+#ifdef _DEBUG
+	constexpr uint32_t CHECKSUM_INTERVAL = 1;
+#else
+	constexpr uint32_t CHECKSUM_INTERVAL = 150;
+#endif
 	constexpr int DIFF_TIME_NB_AVG = 10;
 
 	struct IRollbackSimulation {
