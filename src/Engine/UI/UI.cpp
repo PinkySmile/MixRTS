@@ -1239,9 +1239,10 @@ void UI::_tileClickedNormal()
 						continue;
 					}
 				}
+				// TODO: Move that out of the UI class and disable it in netplay
 				if (DEBUG_MODE && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::I))
 					(*std::ranges::find(this->ownerState->myObjects, s))->setPosition(this->_placementPos);
-				else
+				else if (s->canMove())
 					event.indices.push_back(s->index);
 			}
 			if (!event.indices.empty())
