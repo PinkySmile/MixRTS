@@ -2122,7 +2122,7 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 	auto pos = this->_position;
 	auto diff = dest - pos;
 	auto &lmap = this->manager->getLoadedMap();
-	auto lmapCoords = lmap.grid.absToTileCoord(pos);
+	auto lmapCoords = lmap.grid.absToTileCoord(pos - this->_getTileOffsetFromCenter());
 	float speedMul = 1;
 
 	if (diff.magnitude2() < this->_decel.dist2) {
