@@ -4775,6 +4775,17 @@ void GameObject::setOwner(Player *player, unsigned time, unsigned timeDecOnAtk)
 		this->owner->playEVA(UI::EVA_MY_UNIT_CAPTURED, 300, 3, 300);
 		player->playEVA(UI::EVA_UNIT_CAPTURED, 300, 3, 300);
 	}
+
+	std::unordered_map<std::string, unsigned> toGive;
+
+	if (!this->_storage.empty())
+		for (auto &key: this->_storage | std::ranges::views::keys) {
+			unsigned money = this->_storage[key] * this->owner->state.money[key] / this->owner->state.totalStorage[key];
+
+			this->owner->consume(key, money);
+			toGive[key] = money;
+		}
+
 	this->deinitGlobalGrid();
 	this->owner = player;
 	this->initGlobalGrid();
@@ -4784,10 +4795,15 @@ void GameObject::setOwner(Player *player, unsigned time, unsigned timeDecOnAtk)
 		this->_timeDecOnAtk = timeDecOnAtk;
 	} else
 		this->_takeControlTime = 0;
-	old->onObjectLost(this);
-	player->onObjectGained(this);
+
 	for (GameObject *const obj : this->linkChildren)
 		obj->setOwner(player, 0, 0);
+
+	old->onObjectLost(this);
+	player->onObjectGained(this);
+
+	for (auto &[key, money] : toGive)
+		player->credit(key, money, Player::CREDIT_STRICT);
 }
 
 void GameObject::spawn(const Vector2f &spawnPoint)
