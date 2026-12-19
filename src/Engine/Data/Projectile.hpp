@@ -62,6 +62,7 @@ public:
 	//! Builds the template animations and weapon fields without consuming RNG. save/load fills the rest.
 	Projectile(const Weapon *weapon, const GameObject *parent);
 	void update();
+	void clean();
 	void saveState(StateSaveContext &ctx) const;
 	void loadState(StateLoadContext &ctx);
 	void render(int layer);

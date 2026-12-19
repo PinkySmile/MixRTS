@@ -195,6 +195,60 @@ else ()
 	endif (NOT NO_TRACE)
 endif()
 
+function (_attach_release_debug_split target_name)
+	if (NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+		return()
+	endif()
+
+	if (MINGW)
+		set(_tool_prefix "")
+		if (CMAKE_C_COMPILER_TARGET)
+			set(_tool_prefix "${CMAKE_C_COMPILER_TARGET}-")
+		endif()
+
+		find_program(MINGW_OBJCOPY NAMES "${_tool_prefix}objcopy" objcopy REQUIRED)
+		find_program(MINGW_STRIP NAMES "${_tool_prefix}strip" strip REQUIRED)
+
+		target_compile_options("${target_name}" PRIVATE -O2 -g)
+
+		add_custom_command(TARGET "${target_name}" POST_BUILD
+			COMMAND "${MINGW_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:${target_name}>" "$<TARGET_FILE:${target_name}>.debug"
+			COMMAND "${MINGW_STRIP}" --strip-unneeded "$<TARGET_FILE:${target_name}>"
+			COMMAND "${MINGW_OBJCOPY}" --add-gnu-debuglink="$<TARGET_FILE:${target_name}>.debug" "$<TARGET_FILE:${target_name}>"
+			VERBATIM
+		)
+	elseif (UNIX AND NOT APPLE)
+		find_program(LINUX_OBJCOPY objcopy REQUIRED)
+		find_program(LINUX_STRIP strip REQUIRED)
+
+		target_compile_options("${target_name}" PRIVATE -O2 -g)
+		target_link_options("${target_name}" PRIVATE -Wl,--build-id)
+
+		add_custom_command(TARGET "${target_name}" POST_BUILD
+			COMMAND "${LINUX_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:${target_name}>" "$<TARGET_FILE:${target_name}>.debug"
+			COMMAND "${LINUX_STRIP}" --strip-unneeded "$<TARGET_FILE:${target_name}>"
+			COMMAND "${LINUX_OBJCOPY}" --add-gnu-debuglink="$<TARGET_FILE:${target_name}>.debug" "$<TARGET_FILE:${target_name}>"
+			VERBATIM
+		)
+	else()
+		# Fallback: no debug info or sidecar stripping
+		target_compile_options("${target_name}" PRIVATE -O2)
+	endif()
+endfunction()
+
+macro (add_executable name)
+	_add_executable(${name} ${ARGN})
+	_attach_release_debug_split(${name})
+endmacro()
+
+macro (add_library name)
+	_add_library(${name} ${ARGN})
+	get_target_property(_target_type ${name} TYPE)
+	if (NOT _target_type STREQUAL "INTERFACE_LIBRARY")
+		_attach_release_debug_split(${name})
+	endif ()
+endmacro()
+
 set(MIXRTS_CORE_SOURCES
 	src/Engine/Network/Common/Packet.cpp
 	src/Engine/Network/Common/Packet.hpp

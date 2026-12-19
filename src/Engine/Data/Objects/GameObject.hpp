@@ -597,6 +597,7 @@ public:
 
 	virtual GameObject *copy() const;
 	virtual void update();
+	void clean();
 	virtual void render(int layer);
 	void linkTo(GameObject *parent);
 	void unlinkFromParent();

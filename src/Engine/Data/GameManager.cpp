@@ -349,23 +349,35 @@ void GameManager::update()
 			player.update();
 		for (auto &player : this->_players)
 			player.checkWon();
-		for (auto &player : this->_players)
-			player.handleUiEvents();
 	}
 
 	{
 		PROFILE_SCOPE("effects");
-		for (auto &arr : this->_effects) {
-			auto ite = arr.begin();
-			while (ite != arr.end())
-				if (ite->update())
-					ite = arr.erase(ite);
-				else
-					++ite;
-		}
+		for (auto &arr : this->_effects)
+			for (Effect &effect : arr)
+				effect.update();
 	}
 
 	PROFILE_SCOPE("cleanup");
+	for (auto &o : this->_liveObjects)
+		o->clean();
+	for (auto &p : this->_liveProjectiles)
+		p.clean();
+	for (auto &player : this->_players)
+		player.clean();
+	for (auto &player : this->_players)
+		player.handleUiEvents();
+
+	for (auto &arr : this->_effects) {
+		auto ite = arr.begin();
+
+		while (ite != arr.end())
+			if (ite->isFinished())
+				ite = arr.erase(ite);
+			else
+				++ite;
+	}
+
 	for (auto &list : this->_renderObjects | std::ranges::views::values) {
 		auto it = list.begin();
 
@@ -378,9 +390,6 @@ void GameManager::update()
 
 	auto itp = this->_liveProjectiles.begin();
 	while (itp != this->_liveProjectiles.end())
-		// TODO: Objects above expect the pointers to stay valid until they can check isDisposable
-		//       which isn't the case here. We should hold on to disposable objects for a full tick
-		//       to allow all objects to properly dispose of the pointers to dead objects.
 		if (itp->isDisposable())
 			itp = this->_liveProjectiles.erase(itp);
 		else
@@ -389,9 +398,6 @@ void GameManager::update()
 	auto itb = this->_liveObjects.begin();
 	std::set<Player *> toRecompute;
 	while (itb != this->_liveObjects.end())
-		// TODO: Objects above expect the pointers to stay valid until they can check isDisposable
-		//       which isn't the case here. We should hold on to disposable objects for a full tick
-		//       to allow all objects to properly dispose of the pointers to dead objects.
 		if ((*itb)->isDisposable()) {
 			(*itb)->disposeOf();
 			itb = this->_liveObjects.erase(itb);

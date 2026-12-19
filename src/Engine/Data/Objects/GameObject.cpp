@@ -2625,6 +2625,10 @@ bool GameObject::_updateOrder(const PickupOrder &order)
 {
 	GameObject *target = order.target;
 
+	if (target == nullptr) {
+		this->pickupState = 0;
+		return true;
+	}
 	switch (this->pickupState) {
 	case 0: {
 		Vector2f targetCenter = target->getMiddle();
@@ -2922,8 +2926,6 @@ void GameObject::update()
 		this->_spawnDelay--;
 		return;
 	}
-	if (this->_pickup && this->_pickup->isDisposable())
-		this->_pickup = nullptr;
 	if (this->_deathAnim) {
 		if (this->_animFinished || !this->_deathAnim->anim || this->_deathAnim->anim->update())
 			this->_animFinished = true;
@@ -3052,8 +3054,6 @@ void GameObject::update()
 		if (this->_produced  && this->_producedAnim  && (*this->_producedAnim)()  && this->_producedAnim->update())
 			this->_produced = false;
 	}
-	if (this->_lastResourceDump && this->_lastResourceDump->isDisposable())
-		this->_lastResourceDump = nullptr;
 	if (this->_asideCooldown != 0)
 		this->_asideCooldown--;
 	if (!this->_shooting && !this->_dumpStop && !this->_dumpStart && !this->_dumping && !this->_currentIdle) {
@@ -3078,21 +3078,6 @@ void GameObject::update()
 			}
 		}
 	}
-	for (auto &o : this->_orderQueue) {
-		if (auto dump = std::get_if<DumpOrder>(&o)) {
-			if (dump->target && dump->target->isDisposable())
-				dump->target = nullptr;
-		} else if (auto attack = std::get_if<AttackUnitOrder>(&o))
-			if (attack->target && attack->target->isDisposable())
-				attack->target = nullptr;
-	}
-
-	auto itLink = std::ranges::remove_if(this->linkChildren, [](const GameObject *obj){
-		return obj->isDisposable();
-	});
-	this->linkChildren.erase(itLink.begin(), itLink.end());
-	if (this->linkParent && this->linkParent->isDisposable())
-		this->linkParent = nullptr;
 	if (this->_dumping && (*this->_dump->during)())
 		this->_dump->during->update();
 	if (!this->_harvestAnims.empty() && this->_harvesting) {
@@ -3104,6 +3089,50 @@ void GameObject::update()
 	}
 	if (this->_crouchTimer)
 		this->_crouchTimer--;
+}
+
+void GameObject::clean()
+{
+	auto cleanOrder = [](Order &order) {
+		if (auto *move = std::get_if<MoveOrder>(&order)) {
+			if (move->ignore && move->ignore->isDisposable())
+				move->ignore = nullptr;
+		} else if (auto *dump = std::get_if<DumpOrder>(&order)) {
+			if (dump->target && dump->target->isDisposable())
+				dump->target = nullptr;
+		} else if (auto *attack = std::get_if<AttackUnitOrder>(&order)) {
+			if (attack->target && attack->target->isDisposable())
+				attack->target = nullptr;
+		} else if (auto *pickup = std::get_if<PickupOrder>(&order)) {
+			if (pickup->target && pickup->target->isDisposable())
+				pickup->target = nullptr;
+		}
+	};
+
+	if (this->_pickup && this->_pickup->isDisposable())
+		this->_pickup = nullptr;
+	if (this->_lastResourceDump && this->_lastResourceDump->isDisposable())
+		this->_lastResourceDump = nullptr;
+	for (Order &order : this->_orderQueue) {
+		cleanOrder(order);
+		if (auto *wait = std::get_if<WaitPickupOrder>(&order))
+			if (wait->other)
+				cleanOrder(*wait->other);
+	}
+	if (this->_idleOrder) {
+		cleanOrder(*this->_idleOrder);
+		if (auto *wait = std::get_if<WaitPickupOrder>(&*this->_idleOrder))
+			if (wait->other)
+				cleanOrder(*wait->other);
+	}
+
+	auto itLink = std::ranges::remove_if(this->linkChildren, [](const GameObject *obj) {
+		return obj->isDisposable();
+	});
+
+	this->linkChildren.erase(itLink.begin(), itLink.end());
+	if (this->linkParent && this->linkParent->isDisposable())
+		this->linkParent = nullptr;
 }
 
 void GameObject::drawSkirt() const

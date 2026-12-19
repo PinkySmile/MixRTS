@@ -197,11 +197,8 @@ void Projectile::update()
 		this->_trailTimer = 0;
 		this->manager->spawnEffect(*this->_trail, {this->_position.x, this->_position.y - this->_height}, this->_owner);
 	}
-	if (this->_homing && this->_target) {
+	if (this->_homing && this->_target)
 		this->_targetPos = this->_target->getPosition() + this->_target->getSize() / 2;
-		if (this->_target->isDisposable())
-			this->_target = nullptr;
-	}
 	if (this->_rampDelay <= this->_rampTimer) {
 		this->_damage += this->_damageRamp;
 		this->_rampTimer = 0;
@@ -318,6 +315,14 @@ void Projectile::render(int layer)
 
 	if (anim.getLayer() == layer && anim())
 		this->_displayAnim(anim.getAnim());
+}
+
+void Projectile::clean()
+{
+	if (this->_parent && this->_parent->isDisposable())
+		this->_parent = nullptr;
+	if (this->_target && this->_target->isDisposable())
+		this->_target = nullptr;
 }
 
 bool Projectile::isDisposable() const

@@ -59,8 +59,10 @@ void Effect::repeatFor(unsigned ticks)
 bool Effect::update()
 {
 	// Counted at the start so the effect is still drawn on its last tick and removed on the next one.
-	if (this->_repeating && this->_played >= this->_repeatFor)
+	if (this->_repeating && this->_played >= this->_repeatFor) {
+		this->_finished = true;
 		return true;
+	}
 	this->_played++;
 	this->_position += this->_speed;
 	if (this->_totalDelay < this->_delay) {
@@ -72,9 +74,16 @@ bool Effect::update()
 	if (this->_index >= this->_anim.size()) {
 		this->_index = 0;
 		// A repeating effect wraps back to the first frame for as long as its duration allows.
-		return !this->_repeating;
+		if (!this->_repeating)
+			this->_finished = true;
+		return this->_finished;
 	}
 	return false;
+}
+
+bool Effect::isFinished() const
+{
+	return this->_finished;
 }
 
 void Effect::render()

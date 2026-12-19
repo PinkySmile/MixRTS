@@ -296,7 +296,7 @@ bool Player::lost() const
 	return this->_lost;
 }
 
-void Player::_clean()
+void Player::clean()
 {
 	auto it = this->state.myObjects.begin();
 	while (it != this->state.myObjects.end()) {
@@ -345,7 +345,7 @@ void Player::_updateSingleQueue(PlayerQueueEntry &entry)
 {
 	if (entry.buildProgress == entry.buildTime)
 		return this->_tryEndBuildSingle(entry);
-	if (entry.paused)
+	if (entry.paused || entry.buildProgress == 0)
 		return;
 
 	double percent = static_cast<double>(entry.buildProgress + 1) / entry.buildTime;
@@ -556,7 +556,6 @@ void Player::update()
 		PROFILE_SCOPE("ui_update");
 		this->_ui->update();
 	}
-	this->_clean();
 	for (auto &q : this->state.buildQueues | std::ranges::views::values) {
 		PROFILE_SCOPE("update_queue");
 		if (!q)

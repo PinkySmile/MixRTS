@@ -163,6 +163,7 @@ public:
 	~Player();
 	bool lost() const;
 	void update();
+	void clean();
 	void checkWon();
 	void updateRender();
 	void render();
@@ -233,8 +234,6 @@ private:
 	void _handleUiEvent(const UI::OpenQueueEvent &event);
 	void _handleUiEvent(const UI::CloseQueueEvent &event);
 	void _handleUiEvent(const UI::SurrenderEvent &event);
-
-	void _clean();
 
 	void _updateQueue(PlayerQueueEntry &entry);
 	void _updateSingleQueue(PlayerQueueEntry &entry);

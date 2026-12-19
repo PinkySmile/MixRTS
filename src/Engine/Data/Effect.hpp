@@ -28,6 +28,7 @@ private:
 	unsigned _repeatFor = 0;
 	unsigned _played = 0;
 	bool _repeating = false;
+	bool _finished = false;
 	float _opacity = 1;
 	int _layer = 0;
 	//! Registry id of the faction template this effect was copied from. 0 on the template itself.
@@ -43,6 +44,7 @@ public:
 		const nlohmann::json &data
 	);
 	bool update();
+	[[nodiscard]] bool isFinished() const;
 	//! Repeats the animation for \a ticks updates, then removes the effect. A \a ticks of 0 removes it on the next update.
 	void repeatFor(unsigned ticks);
 	void render();
