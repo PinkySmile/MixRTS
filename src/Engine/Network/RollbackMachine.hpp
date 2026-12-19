@@ -64,8 +64,9 @@ namespace Netplay
 		//! The tick on the snapshot is that confirmed tick. The bytes are the next entry's before-step
 		//! snapshot when one is buffered, which depends only on confirmed ticks.
 		[[nodiscard]] const GameManager::GameStateSnapshot *confirmedState() const;
-		//! After-step snapshot of a checksum tick (`tick % 20 == 0`). Kept after the tick leaves the
-		//! buffer so a later desync can still be written. Null once it has aged out, or for any other tick.
+		//! After-step snapshot of a checksum tick. Kept after the tick leaves the buffer so a later
+		//! desync can still be written, including the checksum tick before it. Null once it has aged
+		//! out, or for any other tick.
 		[[nodiscard]] const GameManager::GameStateSnapshot *checksumState(uint32_t tick) const;
 		//! Fired once per confirmed tick, in tick order, including a tick whose prediction was right.
 		std::function<void (uint64_t tick, const std::vector<std::vector<ReplayAction>> &actions, uint64_t checksum)> onConfirmed;

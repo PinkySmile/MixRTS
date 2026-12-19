@@ -71,6 +71,21 @@ namespace Netplay
 			float rttMs = -1.f;
 		};
 
+		struct PeerSync {
+			size_t playerIndex = 0;
+			uint32_t tick = 0;
+			bool haveChecksum = false;
+			uint64_t checksum = 0;
+		};
+
+		struct SyncStatus {
+			bool desynced = false;
+			uint32_t tick = 0;
+			uint64_t localChecksum = 0;
+			size_t localIndex = 0;
+			std::vector<PeerSync> peers;
+		};
+
 		[[nodiscard]] Phase phase() const;
 		[[nodiscard]] uint32_t delayTicks() const;
 		[[nodiscard]] size_t localIndex() const;
@@ -78,6 +93,10 @@ namespace Netplay
 		//! True once a local quit has been acknowledged, given up on, or the match was aborted.
 		[[nodiscard]] bool lingerDone() const;
 		[[nodiscard]] std::vector<LinkStatus> linkStatus() const;
+		[[nodiscard]] bool desynced() const;
+		[[nodiscard]] SyncStatus syncStatus() const;
+		//! Fired when a later checksum tick matches every peer still in the match.
+		std::function<void ()> onSyncRestored;
 
 	private:
 		struct Peer {
@@ -103,6 +122,7 @@ namespace Netplay
 			std::list<std::vector<ReplayAction>> inputs;
 			std::map<uint32_t, sf::Clock> sentPings;
 			std::map<uint32_t, uint64_t> pendingChecksums;
+			std::map<uint32_t, uint64_t> checksums;
 		};
 
 		void _handlePacket(Peer &peer, const ProtoGame::PacketGameReady &packet, size_t size);
@@ -148,6 +168,8 @@ namespace Netplay
 		Peer &_peer(size_t playerIndex);
 		const Peer &_peer(size_t playerIndex) const;
 		void _compareChecksum(uint32_t tick, uint64_t theirs);
+		void _tryRestore(uint32_t tick);
+		void _notePeerChecksum(Peer &peer, uint32_t tick, uint64_t checksum);
 
 		std::vector<Peer> _peers;
 		size_t _localIndex;
@@ -157,6 +179,10 @@ namespace Netplay
 		bool _aborted = false;
 		bool _localQuit = false;
 		bool _desynced = false;
+		uint32_t _desyncTick = 0;
+		uint32_t _restoredTick = 0;
+		uint32_t _syncTick = 0;
+		uint64_t _localChecksum = 0;
 		int _measurePings = 0;
 		uint32_t _pingSeq = 1;
 		uint32_t _localWorst = 0;

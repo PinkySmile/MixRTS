@@ -6,6 +6,8 @@
 #define MIXRTS_NETWORKINGAME_HPP
 
 
+#include <cstdint>
+#include <set>
 #include <vector>
 #include "InGame.hpp"
 
@@ -28,11 +30,14 @@ private:
 	bool _netReadySent = false;
 	uint32_t _feedId = 0;
 	std::string _netError;
+	std::set<uint32_t> _pendingDesyncSaves;
+	std::set<uint32_t> _savedDesyncTicks;
 
 	void _startRollback();
 	void _endNet();
 	void _leaveMatch();
-	void _saveDesyncState(uint32_t tick);
+	void _queueDesyncSave(uint32_t tick);
+	void _trySaveDesync(bool force = false);
 	void _saveReplay(const std::filesystem::path &dir);
 
 public:

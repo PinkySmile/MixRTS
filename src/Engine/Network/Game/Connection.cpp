@@ -77,6 +77,41 @@ namespace Netplay
 		return this->_localQuit && (this->_lingerFinished || this->_aborted);
 	}
 
+	bool Connection::desynced() const
+	{
+		return this->_desynced;
+	}
+
+	Connection::SyncStatus Connection::syncStatus() const
+	{
+		SyncStatus status;
+
+		status.desynced = this->_desynced;
+		status.tick = this->_syncTick;
+		status.localChecksum = this->_localChecksum;
+		status.localIndex = this->_localIndex;
+		for (const Peer &peer : this->_peers) {
+			PeerSync sync;
+
+			sync.playerIndex = peer.playerIndex;
+			auto it = peer.checksums.find(this->_syncTick);
+
+			if (it != peer.checksums.end()) {
+				sync.haveChecksum = true;
+				sync.tick = this->_syncTick;
+				sync.checksum = it->second;
+			} else if (!peer.checksums.empty()) {
+				auto last = std::prev(peer.checksums.end());
+
+				sync.haveChecksum = true;
+				sync.tick = last->first;
+				sync.checksum = last->second;
+			}
+			status.peers.push_back(sync);
+		}
+		return status;
+	}
+
 	std::vector<Connection::LinkStatus> Connection::linkStatus() const
 	{
 		std::vector<LinkStatus> status;
@@ -204,17 +239,24 @@ namespace Netplay
 
 	void Connection::_desync(uint32_t tick, uint64_t computed, uint64_t received)
 	{
-		if (this->_desynced || this->_aborted)
+		if (this->_aborted || tick <= this->_restoredTick)
 			return;
+
+		bool first = !this->_desynced;
+
 		this->_desynced = true;
+		if (tick >= this->_desyncTick)
+			this->_desyncTick = tick;
 		game->logger.error(
 			"Desync at tick " + std::to_string(tick) +
 			" computed " + std::to_string(computed) +
 			" received " + std::to_string(received)
 		);
 
-		for (Peer &peer : this->_peers)
-			this->_send<ProtoGame::PacketDesyncDetected>(peer, tick, computed, received);
+		if (first) {
+			for (Peer &peer : this->_peers)
+				this->_send<ProtoGame::PacketDesyncDetected>(peer, tick, computed, received);
+		}
 		if (this->onDesync)
 			this->onDesync(tick, computed, received);
 	}
@@ -227,6 +269,40 @@ namespace Netplay
 			return;
 		if (it->second != theirs)
 			this->_desync(tick, it->second, theirs);
+		else
+			this->_tryRestore(tick);
+	}
+
+	void Connection::_notePeerChecksum(Peer &peer, uint32_t tick, uint64_t checksum)
+	{
+		peer.checksums[tick] = checksum;
+		while (peer.checksums.size() > 64)
+			peer.checksums.erase(peer.checksums.begin());
+	}
+
+	void Connection::_tryRestore(uint32_t tick)
+	{
+		if (!this->_desynced || tick <= this->_desyncTick)
+			return;
+
+		auto local = this->_checksums.find(tick);
+
+		if (local == this->_checksums.end())
+			return;
+		for (const Peer &peer : this->_peers) {
+			if (peer.quit)
+				continue;
+
+			auto it = peer.checksums.find(tick);
+
+			if (it == peer.checksums.end() || it->second != local->second)
+				return;
+		}
+		this->_desynced = false;
+		this->_restoredTick = tick;
+		game->logger.info("Sync restored at tick " + std::to_string(tick));
+		if (this->onSyncRestored)
+			this->onSyncRestored();
 	}
 
 	void Connection::notifyLoaded()
@@ -433,6 +509,7 @@ namespace Netplay
 			if (pending != peer.pendingChecksums.end() && pending->second == checksum)
 				continue;
 			peer.pendingChecksums[tick] = checksum;
+			this->_notePeerChecksum(peer, tick, checksum);
 			this->_compareChecksum(tick, checksum);
 			if (this->_checksums.contains(tick))
 				peer.pendingChecksums.erase(tick);
@@ -442,11 +519,13 @@ namespace Netplay
 	void Connection::_handlePacket(Peer &, const ProtoGame::PacketDesyncDetected &packet, size_t)
 	{
 		game->logger.error(packet.toString());
-		if (!this->_desynced) {
-			this->_desynced = true;
-			if (this->onDesync)
-				this->onDesync(packet.tick, packet.computed, packet.received);
-		}
+		if (packet.tick <= this->_restoredTick)
+			return;
+		this->_desynced = true;
+		if (packet.tick >= this->_desyncTick)
+			this->_desyncTick = packet.tick;
+		if (this->onDesync)
+			this->onDesync(packet.tick, packet.computed, packet.received);
 	}
 
 	void Connection::_handlePacket(Peer &peer, const ProtoGame::PacketGameQuit &packet, size_t)
@@ -714,9 +793,13 @@ namespace Netplay
 
 	void Connection::reportChecksum(uint32_t tick, uint64_t checksum)
 	{
-		if (this->_aborted || this->_desynced || this->_phase != Phase::Running)
+		if (this->_aborted || this->_phase != Phase::Running)
 			return;
 		this->_checksums[tick] = checksum;
+		this->_syncTick = tick;
+		this->_localChecksum = checksum;
+		while (this->_checksums.size() > 64)
+			this->_checksums.erase(this->_checksums.begin());
 		this->_recentChecksums.emplace_back(tick, checksum);
 		while (this->_recentChecksums.size() > 3)
 			this->_recentChecksums.pop_front();
@@ -737,9 +820,11 @@ namespace Netplay
 
 			if (pending == peer.pendingChecksums.end())
 				continue;
+			this->_notePeerChecksum(peer, tick, pending->second);
 			this->_compareChecksum(tick, pending->second);
 			peer.pendingChecksums.erase(pending);
 		}
+		this->_tryRestore(tick);
 	}
 
 	void Connection::quit(uint32_t lastTick)

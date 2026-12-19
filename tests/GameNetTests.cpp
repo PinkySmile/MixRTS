@@ -272,3 +272,104 @@ TEST_F(GameNetTest, PeerLeftSurrendersAndDoesNotAbort)
 	EXPECT_FALSE(std::get<UI::SurrenderEvent>(actions.front().front()).left);
 	EXPECT_TRUE(bobGame.receive(0).empty());
 }
+
+TEST_F(GameNetTest, DesyncNotifiesEveryPeerAndRestoresWhenChecksumsMatch)
+{
+	::Lobby::ServerConnection server;
+	::Lobby::ClientConnection alice;
+	::Lobby::ClientConnection bob;
+	::Lobby::ClientConnection carol;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	server.host(0);
+	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice"));
+	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob"));
+	ASSERT_TRUE(connectAndJoin(server, clients, carol, "Carol"));
+
+	auto aliceToBob = alice.openPeerLink(bob.myId());
+	auto aliceToCarol = alice.openPeerLink(carol.myId());
+	auto bobToAlice = bob.openPeerLink(alice.myId());
+	auto bobToCarol = bob.openPeerLink(carol.myId());
+	auto carolToAlice = carol.openPeerLink(alice.myId());
+	auto carolToBob = carol.openPeerLink(bob.myId());
+	Netplay::Connection aliceGame({
+		Netplay::PeerEndpoint{bob.myId(), 1, aliceToBob},
+		Netplay::PeerEndpoint{carol.myId(), 2, aliceToCarol}
+	}, 0, 1.f);
+	Netplay::Connection bobGame({
+		Netplay::PeerEndpoint{alice.myId(), 0, bobToAlice},
+		Netplay::PeerEndpoint{carol.myId(), 2, bobToCarol}
+	}, 1, 1.f);
+	Netplay::Connection carolGame({
+		Netplay::PeerEndpoint{alice.myId(), 0, carolToAlice},
+		Netplay::PeerEndpoint{bob.myId(), 1, carolToBob}
+	}, 2, 1.f);
+	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame, &carolGame};
+	int aliceDesyncs = 0;
+	int bobDesyncs = 0;
+	int carolDesyncs = 0;
+	int restored = 0;
+
+	aliceGame.onDesync = [&](uint32_t, uint64_t, uint64_t) { aliceDesyncs++; };
+	bobGame.onDesync = [&](uint32_t, uint64_t, uint64_t) { bobDesyncs++; };
+	carolGame.onDesync = [&](uint32_t, uint64_t, uint64_t) { carolDesyncs++; };
+	aliceGame.onSyncRestored = [&] { restored++; };
+	bobGame.onSyncRestored = [&] { restored++; };
+	carolGame.onSyncRestored = [&] { restored++; };
+
+	aliceGame.notifyLoaded();
+	bobGame.notifyLoaded();
+	carolGame.notifyLoaded();
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.phase() == Netplay::Phase::Running &&
+			bobGame.phase() == Netplay::Phase::Running &&
+			carolGame.phase() == Netplay::Phase::Running;
+	}));
+
+	aliceGame.reportChecksum(1, 100);
+	bobGame.reportChecksum(1, 100);
+	carolGame.reportChecksum(1, 100);
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.syncStatus().peers.size() == 2 &&
+			aliceGame.syncStatus().peers[0].haveChecksum &&
+			aliceGame.syncStatus().peers[1].haveChecksum;
+	}));
+	EXPECT_FALSE(aliceGame.desynced());
+	EXPECT_FALSE(bobGame.desynced());
+	EXPECT_FALSE(carolGame.desynced());
+
+	aliceGame.reportChecksum(2, 1);
+	bobGame.reportChecksum(2, 2);
+	carolGame.reportChecksum(2, 2);
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.desynced() && bobGame.desynced() && carolGame.desynced();
+	}));
+	EXPECT_GT(aliceDesyncs, 0);
+	EXPECT_GT(bobDesyncs, 0);
+	EXPECT_GT(carolDesyncs, 0);
+	EXPECT_FALSE(aliceGame.aborted());
+	EXPECT_EQ(aliceGame.phase(), Netplay::Phase::Running);
+
+	aliceGame.reportChecksum(3, 3);
+	bobGame.reportChecksum(3, 3);
+	carolGame.reportChecksum(3, 3);
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return !aliceGame.desynced() && !bobGame.desynced() && !carolGame.desynced();
+	}));
+	EXPECT_EQ(restored, 3);
+
+	auto settle = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+
+	while (std::chrono::steady_clock::now() < settle) {
+		server.update();
+		for (::Lobby::ClientConnection *client : clients)
+			client->update();
+		for (Netplay::Connection *net : nets)
+			net->update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	EXPECT_FALSE(aliceGame.desynced());
+	EXPECT_FALSE(bobGame.desynced());
+	EXPECT_FALSE(carolGame.desynced());
+	EXPECT_EQ(restored, 3);
+}

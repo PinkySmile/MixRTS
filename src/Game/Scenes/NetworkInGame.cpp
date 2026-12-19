@@ -47,14 +47,16 @@ NetworkInGame::NetworkInGame(
 	};
 	this->_net->onDesync = [this](uint32_t tick, uint64_t computed, uint64_t received) {
 		game->logger.error("Desynced at tick " + std::to_string(tick) + " computed " + std::to_string(computed) + " received " + std::to_string(received));
-		this->_saveDesyncState(tick);
-		if (this->_netError.empty())
-			this->_netError = "Desynced at tick " + std::to_string(tick);
+		this->_queueDesyncSave(tick);
+	};
+	this->_net->onSyncRestored = [] {
+		game->logger.info("Sync restored");
 	};
 }
 
 NetworkInGame::~NetworkInGame()
 {
+	this->_trySaveDesync(true);
 	this->_endNet();
 	if (this->_rollback)
 		this->_saveReplay(game->data / "replays");
@@ -85,6 +87,7 @@ void NetworkInGame::_endNet()
 	}
 	this->_net->onAbort = nullptr;
 	this->_net->onDesync = nullptr;
+	this->_net->onSyncRestored = nullptr;
 	this->_net->onInputReceived = nullptr;
 	this->_net->onTimeSync = nullptr;
 	if (game && game->lobby)
@@ -145,31 +148,61 @@ void NetworkInGame::_saveReplay(const std::filesystem::path &dir)
 	}
 }
 
-void NetworkInGame::_saveDesyncState(uint32_t tick)
+void NetworkInGame::_queueDesyncSave(uint32_t tick)
 {
-	if (!this->_rollback)
+	if (this->_savedDesyncTicks.contains(tick))
+		return;
+	this->_pendingDesyncSaves.insert(tick);
+	this->_trySaveDesync();
+}
+
+void NetworkInGame::_trySaveDesync(bool force)
+{
+	if (this->_pendingDesyncSaves.empty() || !this->_rollback)
 		return;
 
-	const GameManager::GameStateSnapshot *snapshot = this->_rollback->checksumState(tick);
+	const GameManager::GameStateSnapshot *confirmed = this->_rollback->confirmedState();
 
-	if (!snapshot) {
-		game->logger.error("No retained state for desync tick " + std::to_string(tick));
-		return;
+	for (auto it = this->_pendingDesyncSaves.begin(); it != this->_pendingDesyncSaves.end();) {
+		uint32_t tick = *it;
+		const GameManager::GameStateSnapshot *snapshot = this->_rollback->checksumState(tick);
+		bool confirmedPast = confirmed && confirmed->tick >= tick;
+
+		// The checksum tick is stored only once it is confirmed for every player.
+		if (!snapshot) {
+			if (!confirmedPast && !force) {
+				++it;
+				continue;
+			}
+			game->logger.error("No retained state for desync tick " + std::to_string(tick));
+			it = this->_pendingDesyncSaves.erase(it);
+			continue;
+		}
+		if (tick >= Netplay::CHECKSUM_INTERVAL) {
+			uint32_t previousTick = tick - Netplay::CHECKSUM_INTERVAL;
+
+			if (!this->_savedDesyncTicks.contains(previousTick)) {
+				const GameManager::GameStateSnapshot *previous = this->_rollback->checksumState(previousTick);
+
+				if (!previous)
+					game->logger.error("No retained state for previous desync tick " + std::to_string(tick));
+				else {
+					this->_writeSnapshot(*previous, "desync-" + std::to_string(tick) + "-previous");
+					this->_savedDesyncTicks.insert(previousTick);
+				}
+			}
+		}
+		this->_writeSnapshot(*snapshot, "desync-" + std::to_string(tick));
+		this->_savedDesyncTicks.insert(tick);
+		it = this->_pendingDesyncSaves.erase(it);
 	}
-	this->_writeSnapshot(*snapshot, "desync-" + std::to_string(tick));
-
-	snapshot = this->_rollback->checksumState(tick - Netplay::CHECKSUM_INTERVAL);
-	if (!snapshot) {
-		game->logger.error("No retained state for previous desync tick " + std::to_string(tick));
-		return;
-	}
-	this->_writeSnapshot(*snapshot, "desync-" + std::to_string(tick) + "-previous");
 }
 
 void NetworkInGame::_leaveMatch()
 {
 	std::string message = this->_netError;
 
+	this->_trySaveDesync(true);
 	this->_endNet();
 	if (!message.empty()) {
 		auto *args = new TitleScreenArguments();
@@ -219,11 +252,14 @@ void NetworkInGame::_startRollback()
 
 		feed.addGame(this->_feedId, static_cast<uint8_t>(count));
 		feed.setStateProvider(this->_feedId, [this] { return this->_rollback->confirmedState(); });
-		this->_rollback->onConfirmed = [this](uint64_t tick, const std::vector<std::vector<ReplayAction>> &actions, uint64_t checksum) {
-			assert_exp(tick <= UINT32_MAX);
-			game->lobby->spectatorFeed().addTick(this->_feedId, static_cast<uint32_t>(tick), actions, checksum);
-		};
 	}
+	this->_rollback->onConfirmed = [this](uint64_t tick, const std::vector<std::vector<ReplayAction>> &actions, uint64_t checksum) {
+		assert_exp(tick <= UINT32_MAX);
+		if (this->_feedId != 0)
+			game->lobby->spectatorFeed().addTick(this->_feedId, static_cast<uint32_t>(tick), actions, checksum);
+		if (this->_net->desynced() && tick % Netplay::CHECKSUM_INTERVAL == 0)
+			this->_queueDesyncSave(static_cast<uint32_t>(tick));
+	};
 	this->_waitLabel->setVisible(false);
 	game->logger.info(
 		"Match running, input delay " + std::to_string(delay) + " ticks, speed " +
@@ -242,6 +278,7 @@ void NetworkInGame::update()
 	}
 	if (this->_net->phase() == Netplay::Phase::Running && !this->_rollback)
 		this->_startRollback();
+	this->_trySaveDesync(this->_net->aborted());
 	if (!this->_netError.empty() || this->_net->aborted()) {
 		if (this->_netError.empty())
 			this->_netError = "The match was aborted";
@@ -283,6 +320,7 @@ void NetworkInGame::update()
 		this->_captureCrashState();
 		this->_crashStateDirty = false;
 	}
+	this->_trySaveDesync();
 	if (status == Netplay::RollbackMachine::UpdateStatus::GameEnded || game->game->finished) {
 		this->_leaveMatch();
 		return;
@@ -300,6 +338,42 @@ void NetworkInGame::renderAbove() const
 	sf::View view{sf::FloatRect{{0, 0}, size.to<float>()}};
 
 	game->screen->setView(view);
+	if (this->_net->desynced()) {
+		Netplay::Connection::SyncStatus sync = this->_net->syncStatus();
+		float top = 20.f * guiScale;
+		float line = top + 4.f;
+		char checksum[32];
+
+		game->screen->borderColor(1, Color::Black);
+		game->screen->fillColor(Color::Red);
+		game->screen->textSize(static_cast<size_t>(16.f * guiScale));
+		game->screen->displayElement("DESYNC DETECTED", {4.f, line}, size.x, Screen::ALIGN_LEFT);
+		line += 20.f * guiScale;
+		snprintf(checksum, sizeof(checksum), "%016llX", static_cast<unsigned long long>(sync.localChecksum));
+		game->screen->displayElement(
+			sf::String("Tick " + std::to_string(sync.tick) + "  P" + std::to_string(sync.localIndex) + " " + checksum),
+			{4.f, line},
+			size.x,
+			Screen::ALIGN_LEFT
+		);
+		line += 18.f * guiScale;
+		for (const Netplay::Connection::PeerSync &peer : sync.peers) {
+			std::string text = "P" + std::to_string(peer.playerIndex) + " ";
+
+			if (peer.haveChecksum)  {
+				snprintf(checksum, sizeof(checksum), "%016llX", static_cast<unsigned long long>(peer.checksum));
+				text += checksum;
+				if (peer.tick != sync.tick)
+					text += " @" + std::to_string(peer.tick);
+			} else
+				text += "waiting";
+			game->screen->displayElement(sf::String(text), {4.f, line}, size.x, Screen::ALIGN_LEFT);
+			line += 18.f * guiScale;
+		}
+		game->screen->borderColor();
+		game->screen->fillColor();
+		game->screen->textSize(30);
+	}
 	if (this->_rollback) {
 		auto last = this->_rollback->getLastDelayTimes();
 		auto avg = this->_rollback->getLastAvgDelayTimes();

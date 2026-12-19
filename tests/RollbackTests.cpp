@@ -326,15 +326,17 @@ TEST(RollbackMachineTest, ChecksumMismatchIsReported)
 	match.net.onDesync = [&](uint32_t, uint64_t, uint64_t) {
 		desyncs++;
 	};
-	for (uint32_t tick = 1; tick <= 20; tick++) {
+	const uint32_t interval = Netplay::CHECKSUM_INTERVAL;
+
+	for (uint32_t tick = 1; tick <= interval; tick++) {
 		match.remote.queued.push_back({});
 		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
 	}
 	ASSERT_EQ(match.net.checksums.size(), 1u);
-	EXPECT_EQ(match.net.checksums[0].first, 20u);
+	EXPECT_EQ(match.net.checksums[0].first, interval);
 	EXPECT_EQ(match.net.checksums[0].second, match.sim.state);
 	match.net.corrupt = true;
-	for (uint32_t tick = 21; tick <= 40; tick++) {
+	for (uint32_t tick = interval + 1; tick <= interval * 2; tick++) {
 		match.remote.queued.push_back({});
 		match.machine.update(50000);
 	}
@@ -548,24 +550,33 @@ TEST(RollbackMachineTest, ConfirmedCallbackIsOncePerTickInOrder)
 TEST(RollbackMachineTest, ChecksumStateIsKeptAfterTheTickLeavesTheBuffer)
 {
 	Match match;
+	const uint32_t interval = Netplay::CHECKSUM_INTERVAL;
+	const int steps = static_cast<int>(interval * 40);
 
-	for (int i = 0; i < 45; i++)
+	for (int i = 0; i < steps; i++)
 		match.remote.queued.push_back({});
-	ASSERT_EQ(match.machine.update(45 * 50000), Netplay::RollbackMachine::UpdateStatus::Ok);
-	ASSERT_GE(match.sim.tick(), 40u);
-	EXPECT_EQ(match.machine.checksumState(19), nullptr);
+	ASSERT_EQ(match.machine.update(static_cast<int64_t>(steps) * 50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	ASSERT_GE(match.sim.tick(), interval * 20);
+	ASSERT_FALSE(match.net.checksums.empty());
 
-	const GameManager::GameStateSnapshot *at20 = match.machine.checksumState(20);
+	const uint32_t newest = match.net.checksums.back().first;
+	// The frame before a retained checksum tick stays available for a desync save.
+	ASSERT_GE(newest, interval);
+	EXPECT_NE(match.machine.checksumState(newest), nullptr);
+	EXPECT_NE(match.machine.checksumState(newest - interval), nullptr);
+	EXPECT_EQ(match.machine.checksumState(interval), nullptr);
 
-	ASSERT_NE(at20, nullptr);
-	EXPECT_EQ(at20->tick, 20u);
+	const GameManager::GameStateSnapshot *atNewest = match.machine.checksumState(newest);
+
+	ASSERT_NE(atNewest, nullptr);
+	EXPECT_EQ(atNewest->tick, newest);
 
 	bool found = false;
 
 	for (const auto &[tick, checksum] : match.net.checksums) {
-		if (tick != 20)
+		if (tick != newest)
 			continue;
-		EXPECT_EQ(at20->checksum, checksum);
+		EXPECT_EQ(atNewest->checksum, checksum);
 		found = true;
 	}
 	EXPECT_TRUE(found);

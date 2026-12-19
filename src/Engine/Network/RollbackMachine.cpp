@@ -21,6 +21,8 @@ namespace Netplay
 
 		//! Long enough for a late SYNC_TEST. Older checksum ticks are dropped.
 		constexpr size_t CHECKSUM_STATES_KEPT = 16;
+		//! One more than the checksum window, so the frame before a retained tick is still there to save.
+		constexpr size_t CHECKSUM_STATES_WITH_PREVIOUS = CHECKSUM_STATES_KEPT + 1;
 	}
 
 	RollbackMachine::RollbackMachine(
@@ -130,7 +132,7 @@ namespace Netplay
 				assert_msg(after, "Confirmed tick " + std::to_string(it->tick) + " has no after-step snapshot");
 				assert_eq(after->tick, it->tick);
 				this->_checksumStates[static_cast<uint32_t>(it->tick)] = *after;
-				while (this->_checksumStates.size() > CHECKSUM_STATES_KEPT)
+				while (this->_checksumStates.size() > CHECKSUM_STATES_WITH_PREVIOUS)
 					this->_checksumStates.erase(this->_checksumStates.begin());
 				this->_net.reportChecksum(static_cast<uint32_t>(it->tick), it->checksum);
 			}
