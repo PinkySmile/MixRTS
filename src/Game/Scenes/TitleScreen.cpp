@@ -28,6 +28,8 @@
 #include "Network/Lobby/ClientConnection.hpp"
 #include "Network/Lobby/ServerConnection.hpp"
 
+#define DEFAULT_MAP "d2k:maps/0PLAY0"
+
 namespace {
 	std::optional<unsigned short> parsePort(const std::string &text, bool allowZero)
 	{
@@ -146,8 +148,9 @@ void TitleScreen::_commitNet(size_t index, const std::function<void (PlayerArg &
 
 void TitleScreen::_applyNetControls()
 {
-	if (!this->_network || !game->lobby || !game->lobby->hasJoined())
+	if (!this->_network)
 		return;
+	assert_exp(game->lobby && game->lobby->hasJoined());
 
 	auto start = this->_panel->get<tgui::Button>("Start");
 	auto change = this->_panel->get<tgui::Button>("MapChange");
@@ -161,49 +164,59 @@ void TitleScreen::_applyNetControls()
 
 void TitleScreen::_refreshNetLobby()
 {
-	if (!this->_network || !game->lobby || !game->lobby->hasJoined())
+	if (!this->_network)
 		return;
+	assert_exp(game->lobby && game->lobby->hasJoined());
 
 	auto players = this->_panel->get<tgui::Panel>("Players");
 	auto start = this->_panel->get<tgui::Button>("Start");
-	auto settings = this->_panel->get<tgui::Panel>("Settings");
 
-	assert_exp(players);
-	assert_exp(start);
-	assert_exp(settings);
+	// Need to check this because in map selection they are removed
+	if (!players || !start)
+		return;
 	this->_syncNetPlayers();
 	this->_addPlayerPanels(players, start);
 	this->_updatePlayerList(start);
+}
+
+void TitleScreen::_refreshNetSettings()
+{
+	auto settings = this->_panel->get<tgui::Panel>("Settings");
+	if (!settings)
+		return;
+	auto mapPanel = this->_panel->get<tgui::Panel>("Map");
+	auto size = this->_panel->get<tgui::Label>("MapSize");
+	auto name = this->_panel->get<tgui::Label>("MapName");
+	auto origin = this->_panel->get<tgui::Label>("MapOrigin");
+	auto author = this->_panel->get<tgui::Label>("MapAuthor");
+	auto objects = this->_panel->get<tgui::Label>("MapObjects");
+	auto map = mapPanel->get<tgui::Picture>("MapPic");
+
 	this->_updateSettings(settings);
+	if (this->_map.preview.getSize().x != 0)
+		this->_updateMapLobby(map, size, name, origin, author, objects, mapPanel->getSize());
 }
 
 void TitleScreen::_onNetSettings()
 {
-	if (!game->lobby)
-		return;
+	assert_exp(game->lobby && game->lobby->hasJoined());
 
 	std::string previous = this->_netArgs.map;
 
 	this->_syncNetPlayers();
-	if (this->_netArgs.map != previous && !this->_netArgs.map.empty()) {
+	if (this->_netArgs.map != previous && !this->_netArgs.map.empty())
 		try {
 			this->_map.load(this->_netArgs.map);
 		} catch (const std::exception &error) {
 			dispMsg(*this->_panel, "Error", std::string("Could not load the map: ") + error.what());
 		}
-	}
 	if (!this->_network)
 		return;
-	if (this->_panel->get("Players"))
-		this->_initLobby();
-	else
-		this->_refreshNetLobby();
+	this->_refreshNetSettings();
 }
 
 void TitleScreen::_showNetLobby()
 {
-	if (!game->lobby || !game->lobby->hasJoined())
-		return;
 	this->_network = true;
 	this->_syncNetPlayers();
 	if (!this->_netArgs.map.empty()) {
@@ -216,7 +229,7 @@ void TitleScreen::_showNetLobby()
 	} else {
 		this->_map = MapInfo{};
 		if (game->lobby->isAdmin())
-			game->lobby->changeSettings("d2k:maps/0PLAY0", this->_netArgs.settings);
+			game->lobby->changeSettings(DEFAULT_MAP, this->_netArgs.settings);
 	}
 	this->_initLobby();
 }
@@ -492,11 +505,11 @@ void TitleScreen::_initTitle()
 
 	});
 	debug->onClick([this] {
-		game->lobbySettings.players.clear();
 		this->_playerPanels.clear();
+		game->lobbySettings.players.clear();
 		game->lobbySettingsValid = true;
 		if (game->lobbySettings.map.empty())
-			game->lobbySettings.map = "d2k:maps/0PLAY0";
+			game->lobbySettings.map = DEFAULT_MAP;
 		this->_map.load(game->lobbySettings.map);
 		this->_initLobby();
 	});
@@ -518,7 +531,7 @@ void TitleScreen::_updateMapLobby(
 	tgui::Texture tt;
 	tt.loadFromPixelData(this->_map.preview.getSize(), this->_map.preview.getPixelsPtr(), {}, {}, false);
 
-	Vector2u imgSize = tt.getImageSize();
+	Vector2f imgSize = tt.getImageSize();
 	map->getRenderer()->setTexture(tt);
 	assert_eq(maxSize.x, maxSize.y);
 	if (imgSize.x > imgSize.y) {
@@ -1132,7 +1145,7 @@ TitleScreen::TitleScreen(std::optional<std::string> message, std::optional<std::
 		this->_initConnecting(game->lobby->spectating() ? "Waiting for the match to end" : "Connecting...");
 	} else if (game->lobbySettingsValid && !connect) {
 		if (game->lobbySettings.map.empty())
-			game->lobbySettings.map = "d2k:maps/0PLAY0";
+			game->lobbySettings.map = DEFAULT_MAP;
 		this->_map.load(game->lobbySettings.map);
 		this->_initLobby();
 	} else

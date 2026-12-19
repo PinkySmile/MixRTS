@@ -134,7 +134,8 @@ void handleStart(Args &args)
 {
 	if (args.speed)
 		game->lobbySettings.settings.speed = *args.speed;
-	game->lobbySettings.map = args.map;
+	if (args.map)
+		game->lobbySettings.map = *args.map;
 	game->lobbySettings.players = args.players;
 	game->lobbySettings.settings.shortGame = true;
 	game->lobbySettings.settings.randomSpawn = false;
@@ -168,7 +169,7 @@ void handleStart(Args &args)
 		game->scene.switchScene("replay_in_game", sArgs);
 		return;
 	}
-	game->lobbySettingsValid = !args.players.empty() || !args.map.empty();
+	game->lobbySettingsValid = !args.players.empty() || args.map;
 	game->scene.switchScene("title_screen");
 }
 
@@ -186,11 +187,11 @@ static void updateAutostart(const Args &args)
 		return;
 
 	if (game->lobby->isAdmin()) {
-		if (args.map.empty() || args.players.empty() || args.speed) {
+		if (!args.map || args.players.empty() || args.speed) {
 			game->logger.error("--lobby-autostart needs --map, --speed and --players");
 			autostartStage = 2;
 		} else if (autostartStage == 0) {
-			game->lobby->changeSettings(args.map, LobbySettings{*args.speed, true, false});
+			game->lobby->changeSettings(*args.map, LobbySettings{*args.speed, true, false});
 			game->lobby->updateSelf(args.players[0]);
 			autostartStage = 1;
 		} else {

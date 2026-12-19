@@ -20,7 +20,7 @@ struct Args {
 	std::string locale = "en";
 	std::string replay;
 	std::string syncTest;
-	std::string map;
+	std::optional<std::string> map;
 	std::vector<PlayerArg> players;
 	std::optional<unsigned short> lobbyServer;
 	std::optional<unsigned short> lobbyUdp;

@@ -103,7 +103,7 @@ namespace Netplay
 
 		assert_exp(size <= RECV_BUFFER_SIZE);
 		assert_exp(size >= 1);
-		game->logger.debug("[GAME][<" + std::to_string(peer.playerIndex) + "] " + pack->toString());
+		game->logger.debug("[GAME][>" + std::to_string(peer.playerIndex) + "] " + pack->toString());
 		if (!peer.transport)
 			return;
 		try {

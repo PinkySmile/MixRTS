@@ -83,6 +83,7 @@ private:
 	void _updatePlayerList(tgui::Button::Ptr start);
 	void _placeMapsInPanel();
 	void _updateSettings(tgui::Panel::Ptr panel);
+	void _refreshNetSettings();
 
 public:
 	explicit TitleScreen(std::optional<std::string> message = {}, std::optional<std::pair<sf::IpAddress, unsigned short>> connect = {});
