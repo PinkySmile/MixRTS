@@ -16,12 +16,12 @@
 #include "Utils.hpp"
 
 namespace {
-	constexpr uint8_t STATE_VERSION = 1;
+	constexpr uint8_t STATE_VERSION = 2;
 	constexpr uint32_t NULL_REF = UINT32_MAX;
 
 	void patchTerrainBits(pfGridType &cell, uint32_t low)
 	{
-		cell = (cell & ~0x3FFu) | low;
+		cell = (cell & ~GRIDMASK_PATHFINDING) | low;
 	}
 
 	void restoreRng(RandomWrapper::SerializedWrapper saved)
@@ -155,6 +155,8 @@ void GameManager::saveState(GameStateSnapshot &out) const
 	writer.u32(this->_shakeTimer);
 	writer.u32(game->gameRandom.ser.seed);
 	writer.u32(game->gameRandom.ser.invoke_count);
+	//for (RandomWrapper::result_type c : game->gameRandom.state)
+	//	writer.u64(c);
 	writer.span(this->_map.grid.grid);
 	writer.size(this->_mapStates.size());
 	for (const MapState &state : this->_mapStates)
@@ -230,6 +232,8 @@ void GameManager::loadState(StateReader &in)
 	this->_shake.interval = in.u32();
 	this->_shake.freezeTime = in.boolean();
 	this->_shakeTimer = in.u32();
+	//for (RandomWrapper::result_type &c : game->gameRandom.state)
+	//	c = in.u64();
 
 	uint32_t savedSeed = in.u32();
 	uint32_t savedInvokes = in.u32();
@@ -252,8 +256,9 @@ void GameManager::loadState(StateReader &in)
 			continue;
 		this->_map.grid.grid[i] = terrain[i];
 		terrainChanged[i] = 1;
-		if ((previous & 0x3FF) != (terrain[i] & 0x3FF)) {
-			uint32_t low = terrain[i] & 0x3FF;
+		// We don't save the pixel pathfinding grid
+		/*if ((previous & GRIDMASK_PATHFINDING) != (terrain[i] & GRIDMASK_PATHFINDING)) {
+			uint32_t low = terrain[i] & GRIDMASK_PATHFINDING;
 			unsigned x = static_cast<unsigned>(i % this->_map.grid.gridSize.x);
 			unsigned y = static_cast<unsigned>(i / this->_map.grid.gridSize.x);
 
@@ -261,7 +266,7 @@ void GameManager::loadState(StateReader &in)
 			for (unsigned py = y * this->_map.grid.tileSize.y; py < (y + 1) * this->_map.grid.tileSize.y; py++)
 				for (unsigned px = x * this->_map.grid.tileSize.x; px < (x + 1) * this->_map.grid.tileSize.x; px++)
 					patchTerrainBits(this->_map.pathFindingGrid.grid[px + py * this->_map.pathFindingGrid.gridSize.x], low);
-		}
+		}*/
 	}
 	for (size_t i = 0; i < terrainChanged.size(); i++) {
 		if (!terrainChanged[i])
@@ -285,8 +290,8 @@ void GameManager::loadState(StateReader &in)
 		in.span(saved);
 		assert_exp(saved.size() == state.grid.size());
 		for (size_t i = 0; i < saved.size(); i++) {
-			if ((state.grid[i] & 0x3FF) != (saved[i] & 0x3FF))
-				patchTerrainBits(state.pathFindingGrid.grid[i], saved[i] & 0x3FF);
+			if ((state.grid[i] & GRIDMASK_PATHFINDING) != (saved[i] & GRIDMASK_PATHFINDING))
+				patchTerrainBits(state.pathFindingGrid.grid[i], saved[i] & GRIDMASK_PATHFINDING);
 			state.grid[i] = saved[i];
 		}
 	}
@@ -312,11 +317,10 @@ void GameManager::loadState(StateReader &in)
 
 	for (const Header &header : headers)
 		wanted.insert(header.index);
-	for (auto &object : this->_liveObjects)
-		if (object->_initGrid) {
-			object->_applyGridFootprint(-1);
-			object->_initGrid = false;
-		}
+	// Removing footprints from the live objects misses any cell whose occupant no longer
+	// reports the same solidity or altitude as when it was added. Reloading again would
+	// stack another copy, and the free-unit counter overflows within a few rollbacks.
+	this->_resetOccupancy();
 	this->_renderObjects.clear();
 	for (auto it = this->_liveObjects.begin(); it != this->_liveObjects.end(); ) {
 		uint32_t index = (*it)->index;
@@ -434,6 +438,38 @@ void GameManager::loadState(StateReader &in)
 				this->_players[i].uiState.selectedObjects.insert(it->second);
 		}
 		this->_players[i].getCombinedUI().onStateRestored();
+	}
+}
+
+void GameManager::_resetOccupancy()
+{
+	auto clearSpaces = [](std::vector<std::vector<uint8_t>> &rows) {
+		for (auto &row : rows)
+			std::fill(row.begin(), row.end(), 0);
+	};
+	auto resetTiles = [&](PathFindingGrid &grid, const std::vector<uint32_t> &terrain) {
+		assert_eq(grid.grid.size(), terrain.size());
+		for (size_t i = 0; i < grid.grid.size(); i++)
+			grid.grid[i] = terrain[i] & GRIDMASK_PATHFINDING;
+		clearSpaces(grid.usedSpaces);
+		grid.textureOutOfSync = true;
+	};
+
+	resetTiles(this->_map.grid.pathFindingGrid, this->_map.grid.grid);
+	assert_exp(this->_map.grid.tileSize.x != 0 && this->_map.grid.tileSize.y != 0);
+	for (size_t i = 0; i < this->_map.pathFindingGrid.grid.size(); i++) {
+		size_t x = i % this->_map.pathFindingGrid.gridSize.x / this->_map.grid.tileSize.x;
+		size_t y = i / this->_map.pathFindingGrid.gridSize.x / this->_map.grid.tileSize.y;
+
+		this->_map.pathFindingGrid.grid[i] = this->_map.grid.grid[x + y * this->_map.grid.gridSize.x] & GRIDMASK_PATHFINDING;
+	}
+	clearSpaces(this->_map.pathFindingGrid.usedSpaces);
+	this->_map.pathFindingGrid.textureOutOfSync = true;
+	clearSpaces(this->_map.usedSpaces);
+	clearSpaces(this->_map.grid.placementGrid);
+	for (MapState &state : this->_mapStates) {
+		resetTiles(state.pathFindingGrid, state.grid);
+		clearSpaces(state.placementGrid);
 	}
 }
 

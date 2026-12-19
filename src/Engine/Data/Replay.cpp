@@ -25,8 +25,7 @@ public:
 	void bytes(const void *data, size_t size)
 	{
 		this->_out.write(static_cast<const char *>(data), static_cast<std::streamsize>(size));
-		if (!this->_out)
-			throw std::runtime_error("Failed to write replay file");
+		assert_msg(this->_out, "Failed to write replay file");
 	}
 
 	void u8(uint8_t v) { this->bytes(&v, 1); }
@@ -102,8 +101,7 @@ public:
 	void bytes(void *data, size_t size)
 	{
 		this->_in.read(static_cast<char *>(data), static_cast<std::streamsize>(size));
-		if (this->_in.gcount() != static_cast<std::streamsize>(size))
-			throw std::runtime_error("Truncated replay file");
+		assert_exp(this->_in.gcount() == static_cast<std::streamsize>(size));
 	}
 
 	uint8_t u8()
@@ -148,15 +146,13 @@ public:
 				return v;
 			shift += 7;
 		}
-		throw std::runtime_error("Replay varint is too long");
+		assert_not_reached_msg("Replay varint is too long");
 	}
 
 	std::string str()
 	{
 		uint64_t len = this->varint();
-
-		if (len > 1'000'000)
-			throw std::runtime_error("Replay string is too long");
+		assert_msg(len <= 1'000'000, "Replay string is too long");
 
 		std::string s(static_cast<size_t>(len), '\0');
 		if (len)
@@ -179,9 +175,7 @@ public:
 	std::vector<unsigned> indices()
 	{
 		uint64_t len = this->varint();
-
-		if (len > 100'000)
-			throw std::runtime_error("Replay unit list is too long");
+		assert_msg(len <= 100'000, "Replay unit list is too long");
 
 		std::vector<unsigned> values(static_cast<size_t>(len));
 		for (auto &value : values)
@@ -226,7 +220,7 @@ enum ActionId : uint8_t {
 	ACT_UI = 202,
 };
 
-void writeAction(BinaryWriter &out, const ReplayAction &action)
+void writeReplayAction(BinaryWriter &out, const ReplayAction &action)
 {
 	std::visit([&out](auto &&arg) {
 		using T = std::decay_t<decltype(arg)>;
@@ -297,7 +291,7 @@ void writeAction(BinaryWriter &out, const ReplayAction &action)
 	}, action);
 }
 
-ReplayAction readAction(BinaryReader &in)
+ReplayAction readReplayAction(BinaryReader &in)
 {
 	switch (in.u8()) {
 	case ACT_START_BUILD: {
@@ -354,8 +348,38 @@ ReplayAction readAction(BinaryReader &in)
 	case ACT_UI:
 		return UIChanged{in.u32()};
 	default:
-		throw std::runtime_error("Unknown replay action");
+		assert_not_reached_msg("Unknown replay action");
 	}
+}
+
+std::string quoted(const std::string &value)
+{
+	return "\"" + value + "\"";
+}
+
+std::string vec2(Vector2u value)
+{
+	return "(" + std::to_string(value.x) + ", " + std::to_string(value.y) + ")";
+}
+
+std::string indices(const std::vector<unsigned> &values)
+{
+	std::string result = "[";
+
+	for (size_t i = 0; i < values.size(); i++) {
+		if (i)
+			result += ", ";
+		result += std::to_string(values[i]);
+	}
+	return result + "]";
+}
+
+std::string floatString(float value)
+{
+	std::ostringstream out;
+
+	out << value;
+	return out.str();
 }
 
 }
@@ -364,8 +388,7 @@ ReplayData ReplayData::load(const std::filesystem::path &path)
 {
 	std::ifstream stream{path, std::ios::binary};
 
-	if (!stream)
-		throw std::runtime_error("Could not open replay file \"" + path.string() + "\"");
+	assert_msg(stream, "Could not open replay file \"" + path.string() + "\"");
 	return load(stream);
 }
 
@@ -374,10 +397,8 @@ ReplayData ReplayData::load(std::istream &stream)
 	BinaryReader in{stream};
 	ReplayData data;
 
-	if (in.u32() != MAGIC)
-		throw std::runtime_error("Not a replay file");
-	if (in.u8() != VERSION)
-		throw std::runtime_error("Unsupported replay version");
+	assert_msg(in.u32() == MAGIC, "Not a replay file");
+	assert_msg(in.u8() == VERSION, "Unsupported replay version");
 	data.seed = in.u32();
 	data.map = in.str();
 	data.mapCrc = in.u32();
@@ -407,7 +428,7 @@ ReplayData ReplayData::load(std::istream &stream)
 
 			uint8_t count = in.u8();
 			for (uint8_t i = 0; i < count; i++)
-				data.actions[player].push_back(RecordedAction{frame + 1, readAction(in)});
+				data.actions[player].push_back(RecordedAction{frame + 1, readReplayAction(in)});
 		}
 	}
 	return data;
@@ -417,8 +438,7 @@ void ReplayData::save(const std::filesystem::path &path) const
 {
 	std::ofstream stream{path, std::ios::binary};
 
-	if (!stream)
-		throw std::runtime_error("Could not write replay file \"" + path.string() + "\"");
+	assert_msg(stream, "Could not write replay file \"" + path.string() + "\"");
 	this->save(stream);
 }
 
@@ -460,7 +480,7 @@ void ReplayData::save(std::ostream &stream) const
 			assert_msg(playerFrame.size() <= 255, "Too many actions in one replay frame");
 			out.u8(static_cast<uint8_t>(playerFrame.size()));
 			for (const auto &action : playerFrame)
-				writeAction(out, action);
+				writeReplayAction(out, action);
 		}
 	}
 }
@@ -528,13 +548,68 @@ ReplayData ReplayData::fromGame(
 	return data;
 }
 
+void ReplayData::writeAction(std::vector<uint8_t> &out, const ReplayAction &action)
+{
+	std::ostringstream stream{std::ios::out | std::ios::binary};
+	BinaryWriter writer{stream};
+
+	::writeReplayAction(writer, action);
+
+	std::string bytes = stream.str();
+
+	out.insert(out.end(), bytes.begin(), bytes.end());
+}
+
+ReplayAction ReplayData::readAction(const uint8_t *data, size_t size, size_t &consumed)
+{
+	std::istringstream stream{std::string(reinterpret_cast<const char *>(data), size), std::ios::in | std::ios::binary};
+	BinaryReader reader{stream};
+	ReplayAction action = ::readReplayAction(reader);
+	auto pos = stream.tellg();
+
+	assert_msg(pos >= 0, "Truncated replay action");
+	consumed = static_cast<size_t>(pos);
+	return action;
+}
+
+std::vector<uint8_t> ReplayData::encodeTickActions(const std::vector<ReplayAction> &actions)
+{
+	assert_exp(actions.size() <= 255);
+
+	std::ostringstream stream{std::ios::out | std::ios::binary};
+	BinaryWriter writer{stream};
+
+	writer.u8(static_cast<uint8_t>(actions.size()));
+	for (const ReplayAction &action : actions)
+		::writeReplayAction(writer, action);
+
+	std::string bytes = stream.str();
+
+	return {bytes.begin(), bytes.end()};
+}
+
+std::vector<ReplayAction> ReplayData::decodeTickActions(const uint8_t *data, size_t size)
+{
+	std::istringstream stream{std::string(reinterpret_cast<const char *>(data), size), std::ios::in | std::ios::binary};
+	BinaryReader reader{stream};
+	uint8_t count = reader.u8();
+	std::vector<ReplayAction> actions;
+
+	actions.reserve(count);
+	for (uint8_t i = 0; i < count; i++)
+		actions.push_back(::readReplayAction(reader));
+	stream.peek();
+	assert_msg(stream.eof(), "Tick action blob has trailing bytes");
+	return actions;
+}
+
 void ReplayData::encodeAction(std::vector<uint8_t> &out, const RecordedAction &action)
 {
 	std::ostringstream stream{std::ios::out | std::ios::binary};
 	BinaryWriter writer{stream};
 
 	writer.varint(action.frame);
-	writeAction(writer, action.action);
+	writeReplayAction(writer, action.action);
 
 	std::string bytes = stream.str();
 	out.insert(out.end(), bytes.begin(), bytes.end());
@@ -565,7 +640,7 @@ std::vector<RecordedAction> ReplayData::decodeActions(const uint8_t *data, size_
 
 			if (frame == 0 || frame > UINT32_MAX)
 				break;
-			actions.push_back(RecordedAction{static_cast<uint32_t>(frame), readAction(in)});
+			actions.push_back(RecordedAction{static_cast<uint32_t>(frame), readReplayAction(in)});
 		} catch (const std::runtime_error &) {
 			break;
 		}
@@ -619,6 +694,51 @@ bool ReplayData::saveRecovered(
 	} catch (const std::exception &) {
 		return false;
 	}
+}
+
+std::string ReplayData::tickActionToString(const ReplayAction &action)
+{
+	return std::visit([](auto &&arg) -> std::string {
+		using T = std::decay_t<decltype(arg)>;
+		if constexpr (std::is_same_v<T, UI::StartBuildEvent>)
+			return "StartBuildEvent(id=" + quoted(arg.id) + ", queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::PlaceBuildEvent>)
+			return "PlaceBuildEvent(id=" + quoted(arg.id) + ", queue=" + quoted(arg.queue) + ", position=" + vec2(arg.position) + ")";
+		else if constexpr (std::is_same_v<T, UI::CancelBuildEvent>)
+			return "CancelBuildEvent(id=" + quoted(arg.id) + ", queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::DeployUnitEvent>)
+			return "DeployUnitEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::MoveUnitEvent>)
+			return "MoveUnitEvent(indices=" + indices(arg.indices) + ", position=" + vec2(arg.position) + ")";
+		else if constexpr (std::is_same_v<T, UI::HarvestUnitEvent>)
+			return "HarvestUnitEvent(indices=" + indices(arg.indices) + ", position=" + vec2(arg.position) + ")";
+		else if constexpr (std::is_same_v<T, UI::DumpUnitEvent>)
+			return "DumpUnitEvent(indices=" + indices(arg.indices) + ", hole=" + std::to_string(arg.hole) + ")";
+		else if constexpr (std::is_same_v<T, UI::SetPrimaryEvent>)
+			return "SetPrimaryEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::RepairEvent>)
+			return "RepairEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::SellEvent>)
+			return "SellEvent(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, UI::AttackUnitEvent>)
+			return "AttackUnitEvent(indices=" + indices(arg.indices) + ", target=" + std::to_string(arg.target) + ")";
+		else if constexpr (std::is_same_v<T, UI::StopEvent>)
+			return "StopEvent(indices=" + indices(arg.indices) + ")";
+		else if constexpr (std::is_same_v<T, UI::OpenQueueEvent>)
+			return "OpenQueueEvent(queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::CloseQueueEvent>)
+			return "CloseQueueEvent(queue=" + quoted(arg.queue) + ")";
+		else if constexpr (std::is_same_v<T, UI::SurrenderEvent>)
+			return std::string("SurrenderEvent(left=") + (arg.left ? "true" : "false") + ")";
+		else if constexpr (std::is_same_v<T, ScreenSizeChanged>)
+			return "ScreenSizeChanged(size=" + vec2(arg.size) + ")";
+		else if constexpr (std::is_same_v<T, SettingsChanged>)
+			return "SettingsChanged(scale=" + floatString(arg.scale) + ")";
+		else if constexpr (std::is_same_v<T, UIChanged>)
+			return "UIChanged(index=" + std::to_string(arg.index) + ")";
+		else
+			static_assert(false, "Unhandled replay action");
+	}, action);
 }
 
 CrashReplayAnchor crashReplayAnchor;

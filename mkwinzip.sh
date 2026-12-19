@@ -36,6 +36,7 @@ cp -r documentation README.md "$OUTPUT"
 		cat /usr/x86_64-w64-mingw32/bin/"$line" > "$OUTPUT/$(basename "$line")"
 	fi
 done
+rm -f mixrts.zip
 cd "$OUTPUT"
 zip -r ../mixrts.zip *
 cd -

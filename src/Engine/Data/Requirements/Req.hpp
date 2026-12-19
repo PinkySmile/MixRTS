@@ -6,11 +6,7 @@
 #define MIXRTS_REQ_HPP
 
 
-#include <list>
 #include <string>
-#include <unordered_map>
-#include <nlohmann/json_fwd.hpp>
-#include "forward.hpp"
 #include "IReq.hpp"
 
 class Req : public IReq {
@@ -19,7 +15,7 @@ private:
 
 public:
 	Req(const std::string &base, const std::string &value);
-	bool operator()(const std::unordered_map<std::string, unsigned> &) const override;
+	bool operator()(const std::map<std::string, unsigned> &) const override;
 };
 
 

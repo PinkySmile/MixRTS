@@ -44,6 +44,16 @@ struct GameStartParams;
 struct SaveStateFile;
 struct StateLoadContext;
 struct StateSaveContext;
+namespace Lobby {
+	class ClientConnection;
+	class ServerConnection;
+}
+namespace Netplay {
+	class Connection;
+	class GameManagerSimulation;
+	class RollbackMachine;
+}
+
 
 extern MYDLL_API Game *game;
 

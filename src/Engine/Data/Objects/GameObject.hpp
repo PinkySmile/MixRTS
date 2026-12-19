@@ -85,6 +85,7 @@ struct MYDLL_API SelfDestructOrder {};
 struct MYDLL_API DieOrder {};
 struct MYDLL_API DumpOrder {
 	GameObject *target;
+	bool automatic;
 };
 struct MYDLL_API MoveCheckOrder {
 	void (GameObject::*fail)();
@@ -416,7 +417,9 @@ protected:
 	std::unordered_map<std::string, unsigned> _sellUnits;
 	std::unordered_map<std::string, unsigned> _sellRefund;
 	std::unordered_map<std::string, unsigned> _repairCost;
-	std::unordered_map<std::string, unsigned> _cost;
+	// Use ordered maps because the state saving part relies on consistent order.
+	// Copied over into queues which are state saved.
+	std::map<std::string, unsigned> _cost;
 	std::shared_ptr<ReqAndCombinator> _requirements;
 	std::optional<std::string> _buildQueue;
 	std::optional<std::string> _proxy;
@@ -425,8 +428,8 @@ protected:
 	std::vector<unsigned char> _connectedSides;
 	unsigned _connectedMask = 0;
 	std::string _connectTo;
-	Vector2i _cachedDest;
-	double _cachedDist;
+	Vector2i _cachedDest{};
+	double _cachedDist = 0;
 	sf::Image _cachedDebug;
 	mutable sf::Texture _cachedDebugTex;
 	std::deque<Order> _orderQueue;
@@ -454,7 +457,7 @@ protected:
 	std::optional<Vector2i> _exitOffset;
 	Player *_originalOwner = nullptr;
 	unsigned _takeControlTime = 0;
-	unsigned _timeDecOnAtk;
+	unsigned _timeDecOnAtk = 0;
 	unsigned _resourceStorage = 0;
 	//! Facing, in radians. 0 points right and the angle grows counterclockwise, so -PI/2 points up.
 	float _facingAngle = -static_cast<float>(M_PI_2);
@@ -589,9 +592,14 @@ public:
 	);
 	virtual ~GameObject();
 
+	GameObject *linkParent = nullptr;
+	std::vector<GameObject *> linkChildren;
+
 	virtual GameObject *copy() const;
 	virtual void update();
 	virtual void render(int layer);
+	void linkTo(GameObject *parent);
+	void unlinkFromParent();
 	void setColor(const HSLColor &color);
 	bool canDeploy() const;
 	bool isDeployable() const;
@@ -625,7 +633,7 @@ public:
 	//! \param claimed Spots (tiles for grid bound units) already picked by other units asked to move aside
 	//!                at the same time. The one picked by this unit is added to it.
 	bool moveAside(const GameObject *asker, std::vector<Vector2i> *claimed = nullptr);
-	void dumpResourcesTo(GameObject *dump, bool automatic, bool straight = false);
+	void dumpResourcesTo(GameObject *dump, bool automatic);
 	void pickup(GameObject *target, Vector2f destination);
 	void deliverTo(const std::vector<GameObject *> &objects, Vector2f destination);
 	void deliverTo(const std::vector<std::string> &objects, const std::string &queue, const Position &destination, const MapState &state);
@@ -734,7 +742,7 @@ public:
 	//! Whether this unit could stand on \a tile (in this->map coordinates)
 	//! right now: terrain, free space, stacking and crushing rules included.
 	[[nodiscard]] bool canStandOn(Vector2i tile) const;
-	[[nodiscard]] const std::unordered_map<std::string, unsigned> &getCost() const;
+	[[nodiscard]] const std::map<std::string, unsigned> &getCost() const;
 	[[nodiscard]] const std::set<Vector2i> &getCheckTiles() const;
 	[[nodiscard]] const std::optional<std::string> &getBuildQueue() const;
 
@@ -834,7 +842,7 @@ protected:
 	bool _updateOrder(const MoveCheckOrder &order);
 	bool _updateOrder(HarvestOrder &order);
 	bool _updateOrder(const HarvestCloseOrder &order);
-	bool _updateOrder(const DumpOrder &order);
+	bool _updateOrder(DumpOrder &order);
 	bool _updateOrder(const DeployOrder &order);
 	bool _updateOrder(const SelfDestructOrder &order);
 	bool _updateOrder(const AttackUnitOrder &order);
@@ -870,7 +878,8 @@ protected:
 	void _spawnUnits(const std::unordered_map<std::string, unsigned> &units);
 	void _harvestClosestResource();
 	void _dumpInClosestResourceDump();
-	void _goToClosestResourceDump();
+	//! Returns the selected target
+	GameObject *_getClosestResourceDump();
 	bool _shortenOrder(Order &o);
 	void _displayAnim(Animation &anim, Vector2f offset = {}) const;
 

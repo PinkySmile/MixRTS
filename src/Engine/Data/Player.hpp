@@ -81,9 +81,10 @@ struct MYDLL_API PlayerQueue {
 	unsigned providers = 0;
 	unsigned timer = 0;
 	unsigned nb = 0;
-	std::unordered_map<std::string, unsigned> stock;
-	std::unordered_map<std::string, unsigned> basket;
-	std::unordered_map<std::string, std::unordered_map<std::string, unsigned>> prices;
+	// Use ordered maps because the state saving part relies on consistent order.
+	std::map<std::string, unsigned> stock;
+	std::map<std::string, unsigned> basket;
+	std::map<std::string, std::map<std::string, unsigned>> prices;
 	std::shared_ptr<CustomQueue> customLib;
 	bool checkingMenu = false;
 	bool busy = false;
@@ -101,7 +102,8 @@ struct MYDLL_API PlayerQueueEntry {
 	const GameObject *object;
 	const std::string *queueId;
 	const std::string *elementId;
-	std::unordered_map<std::string, unsigned> spent;
+	// Use ordered maps because the state saving part relies on consistent order.
+	std::map<std::string, unsigned> spent;
 	float buildTime;
 	float buildProgress;
 	unsigned limit;
@@ -119,16 +121,18 @@ struct MYDLL_API PlayerState {
 	bool hasRadar = false;
 	unsigned consumedPower = 0;
 	unsigned producedPower = 0;
-	std::unordered_map<std::string, unsigned> money;
-	std::unordered_map<std::string, unsigned> systemMoney;
-	std::unordered_map<std::string, unsigned> totalStorage;
-	std::unordered_map<std::string, unsigned> elementsOwned;
-	std::unordered_map<std::string, std::list<GameObject *>> queueBuildings;
-	std::unordered_map<std::string, GameObject *> primaryBuildings;
+	// Use ordered maps because the state saving part relies on consistent order.
+	std::map<std::string, unsigned> money;
+	std::map<std::string, unsigned> systemMoney;
+	std::map<std::string, unsigned> totalStorage;
+	std::map<std::string, unsigned> elementsOwned;
+	std::map<std::string, std::list<GameObject *>> queueBuildings;
+	//! Absent until a SetPrimaryEvent. Do not read with operator[]: that inserts a null entry into saved state.
+	std::map<std::string, GameObject *> primaryBuildings;
 	std::list<GameObject *> myObjects;
 	std::list<GameObject *> radars;
-	std::unordered_map<std::string, PlayerQueueEntry *> buildQueues;
-	std::unordered_map<std::string, PlayerQueue> queues;
+	std::map<std::string, PlayerQueueEntry *> buildQueues;
+	std::map<std::string, PlayerQueue> queues;
 
 	unsigned getCombinedMoney(const std::string &key);
 

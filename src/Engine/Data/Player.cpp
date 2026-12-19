@@ -349,7 +349,7 @@ void Player::_updateSingleQueue(PlayerQueueEntry &entry)
 		return;
 
 	double percent = static_cast<double>(entry.buildProgress + 1) / entry.buildTime;
-	std::unordered_map<std::string, unsigned> expected;
+	std::map<std::string, unsigned> expected;
 	std::unordered_map<std::string, unsigned> extra;
 
 	if (entry.object)
@@ -569,16 +569,18 @@ void Player::update()
 	}
 	if (this->state.producedPower < this->state.consumedPower)
 		this->playEVA(UI::EVA_LOW_POWER, EXPIRE_POWER, PRIORITY_POWER, COOLDOWN_POWER);
+	// OPTIMIZE: Compute lost when an object gets added/removed instead
 	this->_lost = !std::ranges::any_of(this->state.myObjects, [](const GameObject *object) {
 		return object->countsForGame();
 	});
 
-	if (
-		this->parent.getSettings().shortGame && !this->_lost && (
-			!std::ranges::any_of(this->state.myObjects, [](const GameObject *obj) { return obj->countsForShortGame(); }) ||
-			this->_surrendered
-		)
-	)
+	if (this->_lost)
+		return;
+
+	if (this->_surrendered || (
+		this->parent.getSettings().shortGame &&
+		!std::ranges::any_of(this->state.myObjects, [](const GameObject *obj) { return obj->countsForShortGame(); })
+	))
 		for (GameObject *obj : this->state.myObjects)
 			if (!obj->isDead() && obj->countsForGame())
 				obj->damage(obj->getHealth(), DMGTYPE_GENERIC);
@@ -819,7 +821,8 @@ void Player::_handleUiEvent(const UI::DeployUnitEvent &event)
 	}
 	obj->clearOrders();
 	obj->deploy();
-	obj->playDoSound();
+	if (this->_enabled)
+		obj->playDoSound();
 }
 
 void Player::_handleUiEvent(const UI::MoveUnitEvent &event)
@@ -831,7 +834,8 @@ void Player::_handleUiEvent(const UI::MoveUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->moveTo(event.position, MOVEREASON_MOVE_COMMAND);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -845,7 +849,8 @@ void Player::_handleUiEvent(const UI::HarvestUnitEvent &event)
 		obj->clearPrimaryDump();
 		obj->clearOrders();
 		obj->harvest(event.position, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -860,7 +865,8 @@ void Player::_handleUiEvent(const UI::DumpUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->dumpResourcesTo(hole, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -869,14 +875,19 @@ void Player::_handleUiEvent(const UI::SetPrimaryEvent &event)
 	GameObject *building = this->parent.getObjectById(event.index);
 	std::optional<std::string> gq = building->getGivenQueue();
 	assert_exp(gq);
-	GameObject *old = this->state.primaryBuildings[*gq];
+	auto oldIt = this->state.primaryBuildings.find(*gq);
+	GameObject *old = oldIt == this->state.primaryBuildings.end() ? nullptr : oldIt->second;
 	bool producing = false;
 
 	if (old)
 		old->setPrimary(false);
-	for (GameObject *o : this->state.queueBuildings[*gq]) {
-		producing |= o->isProducing();
-		o->producing(false);
+	auto buildings = this->state.queueBuildings.find(*gq);
+
+	if (buildings != this->state.queueBuildings.end()) {
+		for (GameObject *o : buildings->second) {
+			producing |= o->isProducing();
+			o->producing(false);
+		}
 	}
 	this->state.primaryBuildings[*gq] = building;
 	building->setPrimary();
@@ -906,7 +917,8 @@ void Player::_handleUiEvent(const UI::AttackUnitEvent &event)
 			continue;
 		obj->clearOrders();
 		obj->attack(target, false, false);
-		obj->playDoSound();
+		if (this->_enabled)
+			obj->playDoSound();
 	}
 }
 
@@ -1123,7 +1135,7 @@ GameObject *Player::getSpawnBuilding(const std::string &queue, bool stackable)
 	if (it != this->state.primaryBuildings.end() && it->second && !it->second->isObstructed(stackable))
 		return it->second;
 	if (this->state.queueBuildings.contains(queue))
-		for (auto p: this->state.queueBuildings[queue])
+		for (auto p: this->state.queueBuildings[queue] | std::ranges::views::reverse)
 			if (!p->isObstructed(stackable))
 				return p;
 	return nullptr;
@@ -1188,8 +1200,10 @@ void Player::onObjectLost(GameObject *obj)
 		q.erase(it);
 		if (!empty && q.empty() && !DEBUG_MODE)
 			this->lockQueue(*queue);
-		if (this->state.primaryBuildings[*queue] == obj)
-			this->state.primaryBuildings[*queue] = nullptr;
+		auto primary = this->state.primaryBuildings.find(*queue);
+
+		if (primary != this->state.primaryBuildings.end() && primary->second == obj)
+			primary->second = nullptr;
 	}
 
 	--this->state.elementsOwned[group];

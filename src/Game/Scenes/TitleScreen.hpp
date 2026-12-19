@@ -6,10 +6,12 @@
 #define MIXRTS_TITLESCREEN_HPP
 
 
+#include <functional>
 #include <TGUI/Widgets/Panel.hpp>
 
 #include "../UI/ColorPlaneWidget.hpp"
 #include "../UI/ColorSliderWidget.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
 #include "Resources/IScene.hpp"
 #include "Resources/SceneArgument.hpp"
 
@@ -26,6 +28,13 @@ private:
 
 	unsigned _anim = 0;
 	unsigned _animTimer = 0;
+	std::shared_ptr<Lobby::ClientConnection> _lobby;
+	GameStartArgs _netArgs;
+	std::vector<Lobby::LobbyPlayer> _netPlayers;
+	bool _network = false;
+	bool _refreshing = false;
+	bool _leavePending = false;
+	std::optional<std::string> _leaveMessage;
 	std::optional<std::pair<Faction, tgui::Picture::Ptr>> _animShowing;
 	MapInfo _map;
 	tgui::Panel::Ptr _panel;
@@ -36,13 +45,29 @@ private:
 	ColorSliderWidget::Ptr _slider;
 	ColorPlaneWidget::Ptr _plane;
 
+	void _joinLobby(sf::IpAddress addr, unsigned short port);
+	void _openPlayDialog();
+	void _openHostDialog();
+	void _openJoinDialog();
+	void _hostLobby(unsigned short tcp, unsigned short udp);
+	void _initConnecting(const std::string &text);
+	void _bindLobby();
+	void _unbindLobby();
+	void _leaveNetLobby(std::optional<std::string> message = std::nullopt);
+	void _showNetLobby();
+	void _refreshNetLobby();
+	void _syncNetPlayers();
+	void _onNetSettings();
+	void _applyNetControls();
+	void _commitNet(size_t index, const std::function<void (PlayerArg &)> &edit);
+	GameStartArgs &_lobbyArgs();
 	void _initTitle();
 	void _initLobby();
 	void _initMapSelect();
-	void _openReplayDialog();
+	void _openReplayDialog(const std::string &scene);
 	void _openColorWindow(size_t i);
 	void _updateImage();
-	void _loadReplay(const std::filesystem::path &path);
+	void _loadReplay(const std::filesystem::path &path, const std::string &scene);
 	void _openLoadDialog();
 	void _loadState(const std::filesystem::path &path);
 	void _updateMapLobby(
@@ -57,9 +82,11 @@ private:
 	void _addPlayerPanels(tgui::Panel::Ptr players, tgui::Button::Ptr start);
 	void _updatePlayerList(tgui::Button::Ptr start);
 	void _placeMapsInPanel();
+	void _updateSettings(tgui::Panel::Ptr panel);
+	void _refreshNetSettings();
 
 public:
-	explicit TitleScreen(std::optional<std::string> message = {});
+	explicit TitleScreen(std::optional<std::string> message = {}, std::optional<std::pair<sf::IpAddress, unsigned short>> connect = {});
 	~TitleScreen() override;
 	void render() const override;
 	void renderAbove() const override;
@@ -69,10 +96,6 @@ public:
 
 	static TitleScreen *create(SceneArguments *);
 };
-
-void genSpawnsFurthest(size_t size, std::vector<size_t> &array, const std::vector<char> &teams, const std::vector<Vector2u> &areas);
-void genSpawnsRandom(size_t size, std::vector<size_t> &array, const std::vector<char> &teams, const std::vector<Vector2u> &areas);
-void genSpawns(const std::vector<PlayerArg> &arg, GameStartParams &params);
 
 
 #endif //MIXRTS_TITLESCREEN_HPP

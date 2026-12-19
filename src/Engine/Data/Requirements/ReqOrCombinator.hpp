@@ -6,11 +6,8 @@
 #define MIXRTS_REQORCOMBINATOR_HPP
 
 
-#include <list>
 #include <string>
-#include <unordered_map>
 #include <nlohmann/json_fwd.hpp>
-#include "forward.hpp"
 #include "IReq.hpp"
 
 class ReqOrCombinator : public IReq {
@@ -19,7 +16,7 @@ private:
 
 public:
 	ReqOrCombinator(const std::string &base, const nlohmann::json &value);
-	bool operator()(const std::unordered_map<std::string, unsigned> &) const override;
+	bool operator()(const std::map<std::string, unsigned> &) const override;
 };
 
 

@@ -17,8 +17,8 @@
 namespace {
 	GameManager::UIFactory testUi()
 	{
-		return [](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, PlayerState *ownerState, std::vector<MapState> &mapStates, size_t playerIndex) {
-			return std::make_shared<CombinedUI>(factions, uiState, manager, ownerState, mapStates, playerIndex);
+		return [](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) {
+			return std::make_shared<CombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex);
 		};
 	}
 

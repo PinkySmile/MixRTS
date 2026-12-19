@@ -7,6 +7,15 @@
 #include "SceneManager.hpp"
 #include "UI/BaseUI.hpp"
 
+void SceneManager::reset()
+{
+	std::unique_lock<std::recursive_mutex> guard{this->_sceneMutex};
+
+	this->_scene.reset();
+	this->_oldScene.reset();
+	this->_loading = false;
+}
+
 void SceneManager::update()
 {
 	if (!this->_loading && !this->_nextScene.name.empty() && this->_currentScene != this->_nextScene.name)

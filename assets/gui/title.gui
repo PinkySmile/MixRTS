@@ -96,8 +96,16 @@ Button.Load {
     TextSize = 13;
 }
 
-Button.Quit {
+Button.SyncTest {
     Position = ((&.w - w) / 2, 260);
+    Renderer = &1;
+    Size = (100, 22);
+    Text = Sync test;
+    TextSize = 13;
+}
+
+Button.Quit {
+    Position = ((&.w - w) / 2, 290);
     Renderer = &1;
     Size = (100, 22);
     Text = Quit;

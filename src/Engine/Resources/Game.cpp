@@ -8,6 +8,7 @@
 #include <SFML/Graphics/Sprite.hpp>
 #include <SFML/Graphics/Texture.hpp>
 #include <TGUI/Texture.hpp>
+#include <memory>
 #include "Game.hpp"
 #include "Assert.hpp"
 #include "version.h"
@@ -28,6 +29,9 @@
 #include "Data/GameManager.hpp"
 #include "Data/Projectile.hpp"
 #include "Data/Mod.hpp"
+#include "Network/Lobby/ClientConnection.hpp"
+#include "Network/Lobby/ServerConnection.hpp"
+#include "Network/Game/Connection.hpp"
 #include "Data/CursorAnimation.hpp"
 #include "SFML/Sound.hpp"
 
@@ -38,24 +42,43 @@ MYDLL_API bool DEBUG_MODE = false;
 #endif
 
 
-Settings::Settings(const std::filesystem::path &path) :
+Settings::Settings(const std::filesystem::path &path, std::random_device &rng) :
 	_path(path)
 {
-	std::ifstream stream{path};
-	nlohmann::json json;
-
-	if (!stream.fail()) {
-		stream >> json;
-		try {
-			this->locale = json["locale"];
-			this->loading = json["loading"];
-			return;
-		} catch (...) {}
-	} else if (errno != ENOENT)
-		throw std::runtime_error("Cannot open settings file: " + this->_path.string() + ": " + std::string(strerror(errno)));
-
 	this->locale = "en";
 	this->loading = LOADING_LAZY;
+	this->playerName = "Commander";
+	this->playerColor.h = rng() % 360;
+	this->playerColor.s = rng() % 1001;
+	this->playerColor.l = rng() % 1001;
+	this->playerColor.a = 255;
+
+	// The test build passes "." (the config directory, not a file). Opening a
+	// directory succeeds on Linux and then fails when the stream is read.
+	if (std::filesystem::is_regular_file(path)) {
+		std::ifstream stream{path};
+		nlohmann::json json;
+
+		if (!stream.fail()) {
+			stream >> json;
+			try {
+				if (json.contains("locale"))
+					this->locale = json["locale"];
+				if (json.contains("loading"))
+					this->loading = json["loading"];
+				if (json.contains("player_name"))
+					this->playerName = json["player_name"];
+				if (json.contains("player_color")) {
+					this->playerColor.h = json["player_color"]["h"];
+					this->playerColor.s = json["player_color"]["s"];
+					this->playerColor.l = json["player_color"]["l"];
+					this->playerColor.a = 255;
+				}
+				return;
+			} catch (...) {}
+		} else if (errno != ENOENT)
+			throw std::runtime_error("Cannot open settings file: " + this->_path.string() + ": " + std::string(strerror(errno)));
+	}
 }
 
 Settings::~Settings()
@@ -65,9 +88,18 @@ Settings::~Settings()
 
 void Settings::save()
 {
+	if (std::filesystem::is_directory(this->_path))
+		return;
+
 	nlohmann::json json = {
 		{ "locale", this->locale },
 		{ "loading", this->loading },
+		{ "player_name", this->playerName },
+		{ "player_color", {
+			{ "h", this->playerColor.h },
+			{ "s", this->playerColor.s },
+			{ "l", this->playerColor.l }
+		} }
 	};
 
 	std::ofstream stream{this->_path};
@@ -148,6 +180,30 @@ void Game::pushUserType(sol::state &state)
 
 void Game::init()
 {
+	std::filesystem::path statePath = this->state / "lastState.json";
+
+	if (std::filesystem::exists(statePath)) {
+		std::ifstream stream{statePath};
+
+		try {
+			nlohmann::json json;
+
+			stream >> json;
+			if (json.contains("lastIp") && json["lastIp"].is_string())
+				this->lastIp = json["lastIp"];
+			if (json.contains("lastPort") && json["lastPort"].is_number())
+				this->lastPort = json["lastPort"];
+			if (json.contains("speed") && json["speed"].is_number())
+				this->lobbySettings.settings.speed = json["speed"];
+			if (json.contains("shortGame") && json["shortGame"].is_boolean())
+				this->lobbySettings.settings.shortGame = json["shortGame"];
+			if (json.contains("randomSpawn") && json["randomSpawn"].is_boolean())
+				this->lobbySettings.settings.randomSpawn = json["randomSpawn"];
+			if (json.contains("lastMap") && json["lastMap"].is_string())
+				this->lobbySettings.map = json["lastMap"];
+		} catch (...) {}
+	}
+
 	// TODO: Remove dangerous libraries/functions such as os.execute or arbitrary file write functions
 	this->lua.open_libraries(
 		sol::lib::base,
@@ -184,15 +240,16 @@ void Game::init()
 	UI::pushUserType(this->lua);
 	pushTGUIUserTypes(this->lua);
 	Game::pushUserType(this->lua);
-	this->screen->setFramerateLimit(50);
-	this->screen->setFont(this->font);
+	if (this->screen) {
+		this->screen->setFramerateLimit(50);
+		this->screen->setFont(this->font);
+	#ifdef _WIN32
+		ShowWindow(this->screen->getNativeHandle(), SW_MAXIMIZE);
+	#endif
+	}
 	assert_exp(!::game);
 	::game = this;
 	this->lua["game"] = this;
-
-#ifdef _WIN32
-	ShowWindow(this->screen->getNativeHandle(), SW_MAXIMIZE);
-#endif
 }
 
 #ifdef MOCK
@@ -206,8 +263,8 @@ Game::Game(
 	config("."),
 	data("."),
 	state("."),
-	settings("."),
-	gameRandom(random()),
+	gameRandom(this->random()),
+	settings(".", this->random),
 	logger(loggerPath),
 	font(fontPath),
 	screen(new ScreenImpl("MixRTS", mode, video, size)),
@@ -222,24 +279,41 @@ Game::Game(
 	const std::filesystem::path &config,
 	const std::filesystem::path &data,
 	const std::filesystem::path &state,
-	const std::filesystem::path &settingsPath,
-	const std::filesystem::path &loggerPath,
-	const std::filesystem::path &fontPath
+	const std::filesystem::path &fontPath,
+	bool openWindow
 ) :
 	config(config),
 	data(data),
 	state(state),
-	settings(settingsPath),
-	gameRandom(random()),
-	logger(loggerPath),
-	font(fontPath),
-	screen(new ScreenImpl("MixRTS - " REAL_VERSION_STR)),
-	gui(this->screen->getRenderTarget())
+	gameRandom(this->random()),
+	settings(config / "settings.json", this->random),
+	logger(state / "latest.log"),
+	font(fontPath)
 {
+	if (openWindow) {
+		this->screen = std::make_unique<ScreenImpl>("MixRTS - " REAL_VERSION_STR);
+		this->gui.setTarget(this->screen->getRenderTarget());
+	}
 	this->init();
 }
 #endif
 Game::~Game()
 {
+	// The scene ends the match and tells the lobby. That has to happen before the lobby connection is destroyed.
+	this->scene.reset();
 	this->gui.removeAllWidgets();
+
+	std::filesystem::path statePath = this->state / "lastState.json";
+	std::ofstream stream{statePath};
+	nlohmann::json json{
+		{ "lastIp", this->lastIp },
+		{ "lastPort", this->lastPort },
+		{ "lastMap", this->lobbySettings.map },
+		{ "speed", this->lobbySettings.settings.speed },
+		{ "shortGame", this->lobbySettings.settings.shortGame },
+		{ "randomSpawn", this->lobbySettings.settings.randomSpawn },
+	};
+
+	stream << json;
+	stream.close();
 }

@@ -38,6 +38,21 @@ static bool isMouseOverUI(const tgui::Container::Ptr &base = nullptr)
 	return false;
 }
 
+//! Promoting a building is offered once a queue has several structures and this one is not already primary.
+//! The maps must be read with find. operator[] inserts a default entry, and this runs from the local UI
+//! only, so that entry would be part of the next checksum on one machine and the match would desync.
+static bool canPromotePrimary(const PlayerState &state, const GameObject *obj, const std::string &queue)
+{
+	auto buildings = state.queueBuildings.find(queue);
+
+	if (buildings == state.queueBuildings.end() || buildings->second.size() <= 1)
+		return false;
+
+	auto primary = state.primaryBuildings.find(queue);
+
+	return primary == state.primaryBuildings.end() || primary->second != obj;
+}
+
 std::string UI::EVAToString(EVASound snd)
 {
 	switch (snd) {
@@ -670,13 +685,16 @@ void UI::_setCursorMapping(Cursor cursor, const std::string &name)
 	this->_cursorMapping[cursor] = name;
 }
 
-CursorAnimation &UI::_getCurrentCursor()
+std::optional<CursorAnimation> UI::_getCurrentCursor()
 {
 	Cursor cursor = !game->paused && this->forcedCursor ? *this->forcedCursor : this->_cursor;
 	assert_exp(cursor < CURSOR_COUNT);
-	const std::string &cursorName = this->_cursorMapping[cursor];
-	auto it = this->_cursors.find(cursorName);
 
+	const std::string &cursorName = this->_cursorMapping[cursor];
+	if (cursorName.empty())
+		return {};
+
+	auto it = this->_cursors.find(cursorName);
 	assert_msg(it != this->_cursors.end(), cursorName);
 	return it->second;
 }
@@ -709,7 +727,13 @@ void UI::_openEndGameDialog(const std::filesystem::path &path)
 
 void UI::renderAbove()
 {
-	this->_getCurrentCursor().render();
+	std::optional<CursorAnimation> cursor = this->_getCurrentCursor();
+
+	if (cursor) {
+		cursor->render();
+		game->screen->setMouseCursorVisible(false);
+	} else
+		game->screen->setMouseCursorVisible(true);
 
 	if (this->ownerState->hasRadar) {
 		sf::View oldView = game->screen->getView();
@@ -759,7 +783,7 @@ void UI::_updateCursorNormal()
 							this->_cursor = CURSOR_NO_DEPLOY;
 						return;
 					} else if (auto &gq = obj->getGivenQueue()) {
-						if (this->ownerState->queueBuildings[*gq].size() > 1 && this->ownerState->primaryBuildings[*gq] != obj) {
+						if (canPromotePrimary(*this->ownerState, obj, *gq)) {
 							this->_cursor = CURSOR_DEPLOY;
 							return;
 						}
@@ -1114,7 +1138,7 @@ void UI::_tileClickedNormal()
 						this->_eventQueue.emplace_back(DeployUnitEvent{obj->index});
 					return;
 				} else if (auto &gq = obj->getGivenQueue()) {
-					if (this->ownerState->queueBuildings[*gq].size() > 1 && this->ownerState->primaryBuildings[*gq] != obj) {
+					if (canPromotePrimary(*this->ownerState, obj, *gq)) {
 						this->_eventQueue.emplace_back(SetPrimaryEvent{obj->index});
 						return;
 					}
@@ -1215,9 +1239,10 @@ void UI::_tileClickedNormal()
 						continue;
 					}
 				}
+				// TODO: Move that out of the UI class and disable it in netplay
 				if (DEBUG_MODE && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::I))
 					(*std::ranges::find(this->ownerState->myObjects, s))->setPosition(this->_placementPos);
-				else
+				else if (s->canMove())
 					event.indices.push_back(s->index);
 			}
 			if (!event.indices.empty())

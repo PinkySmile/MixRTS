@@ -55,9 +55,14 @@ bool Args::parse(int argc, char **argv)
 		{"preload", 'P'},
 		{"players", 'p'},
 		{"replay", 'r'},
+		{"sync-test", -7},
 		{"speed", 's'},
 		{"map", 'm'},
-		{"locale", 'l'}
+		{"locale", 'l'},
+		{"dedicated", -3},
+		{"dedicated-udp", -6},
+		{"lobby-connect", -4},
+		{"lobby-autostart", -5}
 	};
 	std::map<char, std::function<bool (int &i)>> cbs = {
 		{-1, [this](int &) {
@@ -104,6 +109,15 @@ bool Args::parse(int argc, char **argv)
 			this->replay = argv[i];
 			return true;
 		}},
+		{-7, [&argc, &argv, this](int &i) {
+			i++;
+			if (i == argc) {
+				fprintf(stderr, "Required param to --sync-test\n");
+				return false;
+			}
+			this->syncTest = argv[i];
+			return true;
+		}},
 		{'p', [&argc, &argv, this](int &i) {
 			i++;
 			if (i == argc) {
@@ -111,6 +125,95 @@ bool Args::parse(int argc, char **argv)
 				return false;
 			}
 			this->players = parsePlayers(argv[i]);
+			return true;
+		}},
+		{-3, [&argc, &argv, this](int &i) {
+			i++;
+			if (i == argc) {
+				fprintf(stderr, "Required param to --dedicated\n");
+				return false;
+			}
+			try {
+				unsigned long port = std::stoul(argv[i]);
+
+				if (port > 65535) {
+					fprintf(stderr, "Invalid port sent to --dedicated\n");
+					return false;
+				}
+				this->lobbyServer = static_cast<unsigned short>(port);
+			} catch (...) {
+				fprintf(stderr, "Invalid number sent to --dedicated\n");
+				return false;
+			}
+			return true;
+		}},
+		{-6, [&argc, &argv, this](int &i) {
+			i++;
+			if (i == argc) {
+				fprintf(stderr, "Required param to --dedicated-udp\n");
+				return false;
+			}
+			try {
+				unsigned long port = std::stoul(argv[i]);
+
+				if (port == 0 || port > 65535) {
+					fprintf(stderr, "Invalid port sent to --dedicated-udp\n");
+					return false;
+				}
+				this->lobbyUdp = static_cast<unsigned short>(port);
+			} catch (...) {
+				fprintf(stderr, "Invalid number sent to --dedicated-udp\n");
+				return false;
+			}
+			return true;
+		}},
+		{-4, [&argc, &argv, this](int &i) {
+			i++;
+			if (i == argc) {
+				fprintf(stderr, "Required param to --lobby-connect\n");
+				return false;
+			}
+
+			std::string spec = argv[i];
+			size_t colon = spec.rfind(':');
+
+			if (colon == std::string::npos || colon == 0 || colon + 1 >= spec.size()) {
+				fprintf(stderr, "Expected HOST:PORT for --lobby-connect\n");
+				return false;
+			}
+			try {
+				unsigned long port = std::stoul(spec.substr(colon + 1));
+
+				if (port == 0 || port > 65535) {
+					fprintf(stderr, "Invalid port sent to --lobby-connect\n");
+					return false;
+				}
+				this->lobbyHost = spec.substr(0, colon);
+				this->lobbyConnectPort = static_cast<unsigned short>(port);
+			} catch (...) {
+				fprintf(stderr, "Invalid port sent to --lobby-connect\n");
+				return false;
+			}
+			return true;
+		}},
+		{-5, [&argc, &argv, this](int &i) {
+			i++;
+			if (i == argc) {
+				fprintf(stderr, "Required param to --lobby-autostart\n");
+				return false;
+			}
+			try {
+				unsigned long count = std::stoul(argv[i]);
+
+				if (count == 0 || count > 255) {
+					fprintf(stderr, "Invalid player count sent to --lobby-autostart\n");
+					return false;
+				}
+				this->lobbyAutostart = static_cast<unsigned>(count);
+			} catch (...) {
+				fprintf(stderr, "Invalid number sent to --lobby-autostart\n");
+				return false;
+			}
 			return true;
 		}},
 		{'l', [&argc, &argv, this](int &i) {

@@ -513,7 +513,7 @@ static std::vector<std::pair<std::string, std::string>> playerDebugInfo(const Pl
 		}
 		out.emplace_back(first ? name : "", line);
 	};
-	auto addMap = [&addList](const std::string &name, const std::unordered_map<std::string, unsigned> &map) {
+	auto addMap = [&addList](const std::string &name, const std::map<std::string, unsigned> &map) {
 		std::vector<std::string> items;
 
 		for (auto &[key, value] : map)
@@ -545,7 +545,7 @@ static std::vector<std::pair<std::string, std::string>> playerDebugInfo(const Pl
 		addList("queues", queues, "; ");
 	}
 	{
-		std::unordered_map<std::string, unsigned> elements;
+		std::map<std::string, unsigned> elements;
 
 		for (auto &[id, count] : state.elementsOwned)
 			if (count)

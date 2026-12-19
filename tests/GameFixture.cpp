@@ -63,8 +63,8 @@ void GameFixture::SetUp()
 		_factions.at("test:dummy"),
 	};
 
-	this->manager = std::make_unique<GameManager>(allFactions, 2, GameManager::GameSettings{.shortGame = false}, [](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, PlayerState *ownerState, std::vector<MapState> &mapStates, size_t playerIndex) {
-		return std::make_shared<CombinedUI>(factions, uiState, manager, ownerState, mapStates, playerIndex);
+	this->manager = std::make_unique<GameManager>(allFactions, 2, GameManager::GameSettings{.shortGame = false}, [](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) {
+		return std::make_shared<CombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex);
 	});
 	this->manager->loadMap("d2k:maps/8PLAY1");
 

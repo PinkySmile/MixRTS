@@ -47,6 +47,8 @@ private:
 
 public:
 	void update();
+	//! Drops the current scene while the rest of the game is still alive.
+	void reset();
 	void render() const;
 	void renderAbove() const;
 	void consumeEvent(const sf::Event &event);

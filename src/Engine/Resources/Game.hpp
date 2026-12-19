@@ -35,7 +35,7 @@ typedef SoundManager SoundManagerImpl;
 #endif
 
 //! Random from r, between mi and ma (included)
-#define random_distrib(r, mi, ma) ((((int64_t)(r)() - (int64_t)(r).min()) * (int64_t)((ma) + 1 - (mi))) / ((int64_t)(r).max() - (int64_t)(r).min() + 1) + (int64_t)(mi))
+#define random_distrib(r, mi, ma) ((((int64_t)(r)() - (int64_t)(r).min()) * (int64_t)((ma) + 1 - (mi))) / ((int64_t)(r).max() - (int64_t)(r).min() + 1ULL) + (int64_t)(mi))
 
 enum LoadingStrategy {
 	LOADING_LAZY,
@@ -43,15 +43,17 @@ enum LoadingStrategy {
 	LOADING_ALL
 };
 
-struct Settings {
+struct MYDLL_API Settings {
 private:
 	std::filesystem::path _path;
 
 public:
 	std::string locale;
+	HSLColor playerColor;
+	std::string playerName;
 	LoadingStrategy loading;
 
-	Settings(const std::filesystem::path &path);
+	Settings(const std::filesystem::path &path, std::random_device &rng);
 	~Settings();
 	void save();
 };
@@ -64,9 +66,9 @@ struct MYDLL_API Game {
 	std::filesystem::path config;
 	std::filesystem::path data;
 	std::filesystem::path state;
-	Settings settings;
 	std::random_device random;
 	RandomWrapper gameRandom;
+	Settings settings;
 	Logger logger;
 	sf::Font font;
 	std::string lastIp = "127.0.0.1";
@@ -78,6 +80,10 @@ struct MYDLL_API Game {
 	std::unique_ptr<GameManager> game;
 	SceneManager scene;
 	ModManager modManager;
+	std::shared_ptr<Lobby::ClientConnection> lobby;
+	//! In-process lobby server started from the title screen. Updated from the main loop so it keeps running during a match.
+	std::shared_ptr<Lobby::ServerConnection> lobbyServer;
+	std::shared_ptr<Netplay::Connection> net;
 	Vector2u mousePos;
 	sol::state lua;
 
@@ -95,9 +101,8 @@ struct MYDLL_API Game {
 		const std::filesystem::path &config,
 		const std::filesystem::path &data,
 		const std::filesystem::path &state,
-		const std::filesystem::path &settingsPath,
-		const std::filesystem::path &loggerPath,
-		const std::filesystem::path &fontPath
+		const std::filesystem::path &fontPath,
+		bool openWindow = true
 	);
 #endif
 	~Game();
