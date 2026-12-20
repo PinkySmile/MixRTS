@@ -44,7 +44,8 @@
 #define missileRoundsLeft _gpTimerU[14]
 #define missileDescending _gpTimerU[15]
 
-#define waitBlocked 60
+#define WAIT_BLOCKED 60
+#define PICKUP_ALTITUDE_MIN 4
 #define PATH_UNIT_PENALTY 1000
 
 MoveReason moveReasonFromString(const std::string &cmd)
@@ -608,6 +609,7 @@ GameObject::GameObject(
 	assert_exp(!json.contains("muzzle") || json["muzzle"].is_string());
 	assert_exp(!json.contains("idle_time") || json["idle_time"].is_array());
 	assert_exp(!json.contains("spawn") || json["spawn"].is_object());
+	assert_exp(!json.contains("accel") || json["accel"].is_number());
 	if (json.contains("idle_time")) {
 		assert_exp(json["idle_time"].size() == 2);
 		for (size_t i = 0; i < json["idle_time"].size(); i++)
@@ -832,6 +834,10 @@ GameObject::GameObject(
 		this->_canCrush = json["can_crush"];
 	if (json.contains("speed"))
 		this->_speed = json["speed"];
+	if (json.contains("accel"))
+		this->_acceleration = json["accel"];
+	else
+		this->_acceleration = this->_speed;
 	if (json.contains("shoot_rounds"))
 		this->_shootRounds = json["shoot_rounds"];
 	if (json.contains("inaccuracy")) {
@@ -1721,7 +1727,7 @@ CollisionResolution GameObject::_resolveGridCollision(bool ignoreSolid, const Ga
 
 	if (this->blockTimer != 0) {
 		this->blockTimer++;
-		if (this->blockTimer >= waitBlocked)
+		if (this->blockTimer >= WAIT_BLOCKED)
 			this->blockTimer = 0;
 		return COLLISION_WAIT;
 	}
@@ -1835,7 +1841,7 @@ CollisionResolution GameObject::_resolveFreeCollision(bool ignoreSolid, const Ga
 
 	if (this->blockTimer != 0) {
 		this->blockTimer++;
-		if (this->blockTimer >= waitBlocked)
+		if (this->blockTimer >= WAIT_BLOCKED)
 			this->blockTimer = 0;
 		return COLLISION_WAIT;
 	}
@@ -2023,8 +2029,6 @@ bool GameObject::_updateOrder(const MoveOrder &order)
 
 MoveResult GameObject::_updateMove(const MoveOrder &order)
 {
-	if (this->_firstEvent)
-		this->currentSpeed = this->_speed;
 	if (this->_pickup) {
 		this->_pathCached = false;
 		return MOVE_IN_PROGRESS;
@@ -2083,8 +2087,8 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 			float facing = this->_facingAngle;
 
 			dest = {
-				static_cast<float>(Math::cos(facing) * this->currentSpeed * 2),
-				static_cast<float>(Math::sin(facing) * this->currentSpeed * 2)
+				static_cast<float>(Math::cos(facing) * (this->currentSpeed + 2)),
+				static_cast<float>(Math::sin(facing) * (this->currentSpeed + 2))
 			};
 			dest += this->_position;
 		}
@@ -2130,6 +2134,10 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 		this->currentSpeed -= this->_decel.step;
 		if (this->currentSpeed < this->_decel.min)
 			this->currentSpeed = this->_decel.min;
+	} else {
+		this->currentSpeed += this->_acceleration;
+		if (this->currentSpeed > this->_speed)
+			this->currentSpeed = this->_speed;
 	}
 	if (!this->_ignoreTerrain) {
 		assert_exp(lmapCoords.x >= 0 && static_cast<unsigned>(lmapCoords.x) < lmap.grid.gridSize.x);
@@ -2624,14 +2632,27 @@ bool GameObject::_updateOrder(const SpinOrder &order)
 
 bool GameObject::_updateOrder(const PickupOrder &order)
 {
+	enum PickUpState {
+		PICKUP_GOTO_TARGET,
+		PICKUP_ALIGN_WITH_TARGET,
+		PICKUP_LAND_ON_TARGET,
+		PICKUP_LIFT_TARGET,
+		PICKUP_PREPARE_JOURNEY,
+		PICKUP_GOTO_DESTINATION,
+		PICKUP_LAND_TARGET,
+		PICKUP_TAKE_OFF,
+		PICKUP_FINISHED
+	};
+
 	GameObject *target = order.target;
 
 	if (target == nullptr) {
 		this->pickupState = 0;
 		return true;
 	}
+
 	switch (this->pickupState) {
-	case 0: {
+	case PICKUP_GOTO_TARGET: {
 		Vector2f targetCenter = target->getMiddle();
 
 		if (this->_updateOrder(MoveOrder{
@@ -2640,36 +2661,38 @@ bool GameObject::_updateOrder(const PickupOrder &order)
 			.ignore = target,
 			.force = false
 		}))
-			this->pickupState = 1;
+			this->pickupState = PICKUP_ALIGN_WITH_TARGET;
 		return false;
 	}
-	case 1: {
-		if (this->_facingAngle != target->getFacingAngle()) {
-			this->pickupState = 2;
+	case PICKUP_ALIGN_WITH_TARGET: {
+		if (this->_facingAngle == target->getFacingAngle()) {
+			this->pickupState = PICKUP_LAND_ON_TARGET;
 			this->pickupOldAltitude = this->_altitude;
 		} else
-			this->_updateOrder(TurnOrder{static_cast<float>(target->getFacingAngle())});
+			this->_updateOrder(TurnOrder{target->getFacingAngle()});
 		return false;
 	}
-	case 2:
-		if (this->_altitude > 4)
+	case PICKUP_LAND_ON_TARGET:
+		this->setPosition(target->getMiddle() + this->_getTileOffsetFromCenter());
+		if (this->_altitude > PICKUP_ALTITUDE_MIN)
 			this->setAltitude(this->_altitude - 1);
 		else
-			this->pickupState = 3;
+			this->pickupState = PICKUP_LIFT_TARGET;
 		return false;
-	case 3:
+	case PICKUP_LIFT_TARGET:
+		target->setPosition(this->getMiddle() + target->_getTileOffsetFromCenter());
 		if (this->_altitude < this->pickupOldAltitude) {
 			this->setAltitude(this->_altitude + 1);
-			target->setAltitude(this->_altitude - 4);
+			target->setAltitude(this->_altitude - PICKUP_ALTITUDE_MIN);
 		} else
-			this->pickupState = 4;
+			this->pickupState = PICKUP_PREPARE_JOURNEY;
 		return false;
-	case 4:
+	case PICKUP_PREPARE_JOURNEY:
 		this->_pathCached = false;
 		this->_firstEvent = true;
-		this->pickupState = 5;
+		this->pickupState = PICKUP_GOTO_DESTINATION;
 		[[fallthrough]];
-	case 5: {
+	case PICKUP_GOTO_DESTINATION: {
 		auto d = order.destination - this->_getTileOffsetFromCenter() - target->_getTileOffsetFromCenter();
 		bool arrived = this->_updateOrder(MoveOrder{
 			.destination = d,
@@ -2686,29 +2709,29 @@ bool GameObject::_updateOrder(const PickupOrder &order)
 		Vector2i landingTile = this->_findLandingSpot(target, target->_gridPos);
 
 		if (landingTile == target->_gridPos) {
-			this->pickupState = 6;
+			this->pickupState = PICKUP_LAND_TARGET;
 			return false;
 		}
-		this->pickupState = 4;
+		this->pickupState = PICKUP_PREPARE_JOURNEY;
 		if (auto *order = std::get_if<PickupOrder>(&this->_orderQueue.front()))
 			order->destination = target->map->topLeftCoordToAbs(landingTile);
 		this->_pathCached = false;
 		return false;
 	}
-	case 6:
-		if (this->_altitude > 4) {
+	case PICKUP_LAND_TARGET:
+		if (this->_altitude > PICKUP_ALTITUDE_MIN) {
 			this->setAltitude(this->_altitude - 1);
-			target->setAltitude(this->_altitude - 4);
+			target->setAltitude(this->_altitude - PICKUP_ALTITUDE_MIN);
 		} else {
-			this->pickupState = 7;
+			this->pickupState = PICKUP_TAKE_OFF;
 			target->_pickup = nullptr;
 		}
 		return false;
-	case 7:
+	case PICKUP_TAKE_OFF:
 		if (this->_altitude < this->pickupOldAltitude)
 			this->setAltitude(this->_altitude + 1);
 		else
-			this->pickupState = 100;
+			this->pickupState = PICKUP_FINISHED;
 		return false;
 	default:
 		return true;
@@ -2758,6 +2781,17 @@ bool GameObject::_updateOrder(const FinishMovementOrder &)
 
 bool GameObject::_updateOrder(const DeliveryOrder &order)
 {
+	enum DeliveryState {
+		DELIVERY_SAVE_ALTITUDE,
+		DELIVERY_TAKE_OFF_NEXT_TARGET,
+
+		DELIVERY_PREPARE_JOURNEY,
+		DELIVERY_GOTO_DESTINATION,
+		DELIVERY_LAND_TARGET,
+		DELIVERY_UNLOAD,
+		DELIVERY_TAKE_OFF
+	};
+
 	const std::vector<std::string> &objects = order.objects;
 	const std::string &queue = order.queue;
 	const Position &destination = order.destination;
@@ -2768,24 +2802,24 @@ bool GameObject::_updateOrder(const DeliveryOrder &order)
 	for (auto &b : this->owner->state.queueBuildings[queue])
 		b->producing(false);
 	switch (this->pickupState) {
-	case 1:
+	case DELIVERY_TAKE_OFF_NEXT_TARGET:
 		if (obj)
 			obj->producing(true);
 		if (this->_altitude < this->pickupOldAltitude)
 			this->setAltitude(this->_altitude + 1);
 		else
-			this->pickupState = 4;
+			this->pickupState = DELIVERY_PREPARE_JOURNEY;
 		return false;
-	case 0:
+	case DELIVERY_SAVE_ALTITUDE:
 		this->pickupOldAltitude = this->_altitude;
 		[[fallthrough]];
-	case 4: {
+	case DELIVERY_PREPARE_JOURNEY: {
 		this->_pathCached = false;
 		this->_firstEvent = true;
-		this->pickupState = 5;
+		this->pickupState = DELIVERY_GOTO_DESTINATION;
 		[[fallthrough]];
 	}
-	case 5: {
+	case DELIVERY_GOTO_DESTINATION: {
 		if (obj)
 			obj->producing(true);
 
@@ -2801,23 +2835,23 @@ bool GameObject::_updateOrder(const DeliveryOrder &order)
 		if (!obj)
 			return true;
 		if (this->_position - this->_getTileOffsetFromCenter() != dest) {
-			this->pickupState = 4;
+			this->pickupState = DELIVERY_PREPARE_JOURNEY;
 			return false;
 		}
-		this->pickupState = 6;
+		this->pickupState = DELIVERY_LAND_TARGET;
 		return false;
 	}
-	case 6:
+	case DELIVERY_LAND_TARGET:
 		if (obj)
 			obj->producing(true);
 		if (this->_altitude > 8)
 			this->setAltitude(this->_altitude - 1);
 		else
-			this->pickupState = 7;
+			this->pickupState = DELIVERY_UNLOAD;
 		return false;
-	case 7:
+	case DELIVERY_UNLOAD:
 		if (this->_position - this->_getTileOffsetFromCenter() != dest) {
-			this->pickupState = 1;
+			this->pickupState = DELIVERY_TAKE_OFF_NEXT_TARGET;
 			return false;
 		}
 		if (this->dropTimer != 0)
@@ -2847,9 +2881,9 @@ bool GameObject::_updateOrder(const DeliveryOrder &order)
 				this->dropLast = !this->dropLast;
 			}
 		} else if (this->currentDrop == objects.size())
-			this->pickupState = 8;
+			this->pickupState = DELIVERY_TAKE_OFF;
 		return false;
-	case 8:
+	case DELIVERY_TAKE_OFF:
 		if (this->_altitude >= this->pickupOldAltitude)
 			return true;
 		this->setAltitude(this->_altitude + 1);
@@ -4344,7 +4378,7 @@ bool GameObject::moveAside(const GameObject *asker, std::vector<Vector2i> *claim
 	});
 	this->_firstREvent = true;
 	this->_pathCached = false;
-	this->_asideCooldown = waitBlocked;
+	this->_asideCooldown = WAIT_BLOCKED;
 	return true;
 }
 
