@@ -508,6 +508,7 @@ protected:
 	int _altitude = 0;
 	int _power = 0;
 	float _speed = 0;
+	float _minSpeed = 0;
 	float _acceleration = 0;
 	//! Missile only: each shot is aimed at the target offset by up to this much on both axes.
 	float _inaccuracy = 0;

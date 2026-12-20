@@ -610,6 +610,7 @@ GameObject::GameObject(
 	assert_exp(!json.contains("idle_time") || json["idle_time"].is_array());
 	assert_exp(!json.contains("spawn") || json["spawn"].is_object());
 	assert_exp(!json.contains("accel") || json["accel"].is_number());
+	assert_exp(!json.contains("min_speed") || json["min_speed"].is_number());
 	if (json.contains("idle_time")) {
 		assert_exp(json["idle_time"].size() == 2);
 		for (size_t i = 0; i < json["idle_time"].size(); i++)
@@ -834,6 +835,8 @@ GameObject::GameObject(
 		this->_canCrush = json["can_crush"];
 	if (json.contains("speed"))
 		this->_speed = json["speed"];
+	if (json.contains("min_speed"))
+		this->_minSpeed = json["min_speed"];
 	if (json.contains("accel"))
 		this->_acceleration = json["accel"];
 	else
@@ -2077,6 +2080,7 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 	} else
 		a = this->_position.angle(dest);
 
+	float dist = (dest - this->_position).magnitude2();
 	if (a) {
 		bool aligned = this->_updateOrder(TurnOrder{*a});
 
@@ -2130,7 +2134,7 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 	auto lmapCoords = lmap.grid.absToTileCoord(pos - this->_getTileOffsetFromCenter());
 	float speedMul = 1;
 
-	if (diff.magnitude2() < this->_decel.dist2) {
+	if (dist < this->_decel.dist2) {
 		this->currentSpeed -= this->_decel.step;
 		if (this->currentSpeed < this->_decel.min)
 			this->currentSpeed = this->_decel.min;
@@ -2138,6 +2142,8 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 		this->currentSpeed += this->_acceleration;
 		if (this->currentSpeed > this->_speed)
 			this->currentSpeed = this->_speed;
+		else if (this->currentSpeed < this->_minSpeed)
+			this->currentSpeed = this->_minSpeed;
 	}
 	if (!this->_ignoreTerrain) {
 		assert_exp(lmapCoords.x >= 0 && static_cast<unsigned>(lmapCoords.x) < lmap.grid.gridSize.x);
