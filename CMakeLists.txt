@@ -306,6 +306,8 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Data/CursorAnimation.hpp
 	src/Engine/Data/Cursor.cpp
 	src/Engine/Data/Cursor.hpp
+	src/Engine/Data/DetMath.cpp
+	src/Engine/Data/DetMath.hpp
 	src/Engine/Data/Effect.cpp
 	src/Engine/Data/Effect.hpp
 	src/Engine/Data/Extra.cpp

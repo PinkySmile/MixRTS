@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <sol/sol.hpp>
+#include "../DetMath.hpp"
 #include "../Faction.hpp"
 #include "../Effect.hpp"
 #include "GameObject.hpp"
@@ -2082,8 +2083,8 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 			float facing = this->_facingAngle;
 
 			dest = {
-				std::cos(facing) * this->currentSpeed * 2,
-				std::sin(facing) * this->currentSpeed * 2
+				static_cast<float>(Math::cos(facing) * this->currentSpeed * 2),
+				static_cast<float>(Math::sin(facing) * this->currentSpeed * 2)
 			};
 			dest += this->_position;
 		}
@@ -2549,14 +2550,14 @@ bool GameObject::_updateAttack(GameObject *obj, Vector2f target, unsigned maxSho
 		double myAngle = this->_facingAngle;
 
 		target = spawnPos;
-		target.x += std::cos(myAngle) * dist;
-		target.y += std::sin(myAngle) * dist;
+		target.x += Math::cos(myAngle) * dist;
+		target.y += Math::sin(myAngle) * dist;
 	} else {
 		double offset = dist(game->gameRandom);
 		uint64_t dangle = random_distrib(game->gameRandom, 0, 360);
 
-		target.x += std::cos(dangle * M_PI / 180) * offset;
-		target.y += std::sin(dangle * M_PI / 180) * offset;
+		target.x += Math::cos(dangle * M_PI / 180) * offset;
+		target.y += Math::sin(dangle * M_PI / 180) * offset;
 	}
 	if (sound)
 		sound->play(spawnPos);
@@ -2879,8 +2880,8 @@ bool GameObject::_updateOrder(const KeepMovingOrder &order)
 {
 	float facing = this->_facingAngle;
 	Vector2f dest = {
-		std::cos(facing) * this->_speed,
-		std::sin(facing) * this->_speed
+		static_cast<float>(Math::cos(facing) * this->_speed),
+		static_cast<float>(Math::sin(facing) * this->_speed)
 	};
 	Vector2f pos = this->_position;
 

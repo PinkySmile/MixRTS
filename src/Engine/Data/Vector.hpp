@@ -10,6 +10,7 @@
 #include <cmath>
 #include <TGUI/Vector2.hpp>
 #include <SFML/System/Vector2.hpp>
+#include "Data/DetMath.hpp"
 
 template<typename T>
 class Vector2 {
@@ -193,12 +194,12 @@ public:
 
 	[[nodiscard]] double angle() const noexcept
 	{
-		return std::atan2(this->y, this->x);
+		return Math::atan2(this->y, this->x);
 	}
 
 	[[nodiscard]] double angle(const Vector2 &o) const noexcept
 	{
-		return std::atan2(o.y - this->y, o.x - this->x);
+		return Math::atan2(o.y - this->y, o.x - this->x);
 	}
 
 	[[nodiscard]] Vector2<float> normal(const Vector2 &p2)
@@ -229,7 +230,7 @@ public:
 
 	[[nodiscard]] Vector2<float> projection(const Vector2 &point) const noexcept
 	{
-		return point * this / std::pow(this->magnitude(), 2) * *this;
+		return point * this / this->magnitude2() * *this;
 	}
 
 	void rotate(float angle, const Vector2 &center) noexcept
@@ -237,8 +238,8 @@ public:
 		if (angle == 0.f)
 			return;
 
-		float c = cos(angle);
-		float s = sin(angle);
+		auto c = static_cast<float>(Math::cos(angle));
+		auto s = static_cast<float>(Math::sin(angle));
 		auto newX = c * (static_cast<float>(this->x) - center.x) - s * (static_cast<float>(this->y) - center.y) + center.x;
 
 		this->y = s * (static_cast<float>(this->x) - center.x) + c * (static_cast<float>(this->y) - center.y) + center.y;
