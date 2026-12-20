@@ -2080,7 +2080,17 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 	} else
 		a = this->_position.angle(dest);
 
-	float dist = (dest - this->_position).magnitude2();
+	if ((dest - this->_position).magnitude2() < this->_decel.dist2) {
+		this->currentSpeed -= this->_decel.step;
+		if (this->currentSpeed < this->_decel.min)
+			this->currentSpeed = this->_decel.min;
+	} else {
+		this->currentSpeed += this->_acceleration;
+		if (this->currentSpeed > this->_speed)
+			this->currentSpeed = this->_speed;
+		else if (this->currentSpeed < this->_minSpeed)
+			this->currentSpeed = this->_minSpeed;
+	}
 	if (a) {
 		bool aligned = this->_updateOrder(TurnOrder{*a});
 
@@ -2134,17 +2144,6 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 	auto lmapCoords = lmap.grid.absToTileCoord(pos - this->_getTileOffsetFromCenter());
 	float speedMul = 1;
 
-	if (dist < this->_decel.dist2) {
-		this->currentSpeed -= this->_decel.step;
-		if (this->currentSpeed < this->_decel.min)
-			this->currentSpeed = this->_decel.min;
-	} else {
-		this->currentSpeed += this->_acceleration;
-		if (this->currentSpeed > this->_speed)
-			this->currentSpeed = this->_speed;
-		else if (this->currentSpeed < this->_minSpeed)
-			this->currentSpeed = this->_minSpeed;
-	}
 	if (!this->_ignoreTerrain) {
 		assert_exp(lmapCoords.x >= 0 && static_cast<unsigned>(lmapCoords.x) < lmap.grid.gridSize.x);
 		assert_exp(lmapCoords.y >= 0 && static_cast<unsigned>(lmapCoords.y) < lmap.grid.gridSize.y);
