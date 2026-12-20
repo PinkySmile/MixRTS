@@ -172,9 +172,9 @@ void TitleScreen::_refreshNetLobby()
 	auto start = this->_panel->get<tgui::Button>("Start");
 
 	// Need to check this because in map selection they are removed
+	this->_syncNetPlayers();
 	if (!players || !start)
 		return;
-	this->_syncNetPlayers();
 	this->_addPlayerPanels(players, start);
 	this->_updatePlayerList(start);
 }
