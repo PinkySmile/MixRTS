@@ -1122,7 +1122,7 @@ GameObject *Player::getPrimaryBuilding(const std::string &queue)
 	if (it != this->state.primaryBuildings.end() && it->second)
 		return it->second;
 	if (this->state.queueBuildings.contains(queue))
-		for (auto p: this->state.queueBuildings[queue])
+		for (auto p: this->state.queueBuildings[queue] | std::ranges::views::reverse)
 			return p;
 	return nullptr;
 }
