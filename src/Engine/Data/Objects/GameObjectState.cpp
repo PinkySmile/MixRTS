@@ -479,6 +479,10 @@ void GameObject::saveState(StateSaveContext &ctx) const
 		out.boolean(turret.fast);
 		saveAnims(out, turret.anims);
 	}
+	ctx.obj(this->linkParent);
+	out.size(this->linkChildren.size());
+	for (const GameObject *obj : this->linkChildren)
+		ctx.obj(obj);
 	saveAnimGrid(out, this->_anims);
 	saveAnims(out, this->_moveAnim);
 	saveAnims(out, this->_fireAnim);
@@ -665,6 +669,14 @@ void GameObject::loadState(StateLoadContext &ctx)
 		turret.fast = in.boolean();
 		loadAnims(in, turret.anims);
 	}
+	this->linkParent = ctx.obj();
+
+	size_t children = in.size();
+
+	this->linkChildren.clear();
+	this->linkChildren.reserve(children);
+	for (uint64_t i = 0; i < children; i++)
+		this->linkChildren.push_back(ctx.obj());
 	loadAnimGrid(in, this->_anims);
 	loadAnims(in, this->_moveAnim);
 	loadAnims(in, this->_fireAnim);

@@ -16,7 +16,7 @@
 #include "Utils.hpp"
 
 namespace {
-	constexpr uint8_t STATE_VERSION = 2;
+	constexpr uint8_t STATE_VERSION = 3;
 	constexpr uint32_t NULL_REF = UINT32_MAX;
 
 	void patchTerrainBits(pfGridType &cell, uint32_t low)
