@@ -310,6 +310,8 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Data/Cursor.hpp
 	src/Engine/Data/DetMath.cpp
 	src/Engine/Data/DetMath.hpp
+	src/Engine/Data/InputTracker.cpp
+	src/Engine/Data/InputTracker.hpp
 	src/Engine/Data/Effect.cpp
 	src/Engine/Data/Effect.hpp
 	src/Engine/Data/Extra.cpp
@@ -523,6 +525,7 @@ if (NOT NO_TEST)
 		tests/StealthTests.cpp
 		tests/LobbyTests.cpp
 		tests/RollbackTests.cpp
+		tests/ReplayTests.cpp
 		tests/GameNetTests.cpp
 		tests/TransportTests.cpp
 		tests/SpectatorTests.cpp

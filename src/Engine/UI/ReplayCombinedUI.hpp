@@ -24,6 +24,9 @@ public:
 	void update() override;
 	std::optional<UI::Event> pollEvent() override;
 
+protected:
+	void _captureInput() override;
+
 private:
 	std::vector<RecordedAction> _playback;
 	size_t _playbackIndex = 0;

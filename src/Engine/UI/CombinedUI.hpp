@@ -12,6 +12,8 @@
 #include "Data/Faction.hpp"
 #include "Data/Map.hpp"
 
+class Player;
+
 class MYDLL_API CombinedUI {
 public:
 	CombinedUI(
@@ -45,6 +47,7 @@ public:
 
 	virtual std::optional<UI::Event> pollEvent();
 	[[nodiscard]] const std::vector<RecordedAction> &getRecordedActions() const;
+	[[nodiscard]] const std::vector<ReplayInput> &getRecordedInputs() const;
 	[[nodiscard]] CrashJournal &getCrashJournal();
 
 protected:
@@ -53,12 +56,18 @@ protected:
 	void _record(const ReplayAction &action);
 	void _record(const UI::Event &event);
 	void _captureEnvironment();
+	//! Records this tick's mouse, keys and camera. Rollback and replay playback override this to do nothing.
+	virtual void _captureInput();
 
 	GameManager *_manager;
+	Player *_owner;
 	std::vector<std::shared_ptr<UI>> _uis;
 	size_t _currentUi = 0;
 	bool _enabled = false;
 	std::vector<RecordedAction> _recorded;
+	std::vector<ReplayInput> _inputs;
+	ReplayInput _lastInput;
+	bool _haveInput = false;
 	CrashJournal _journal;
 
 private:

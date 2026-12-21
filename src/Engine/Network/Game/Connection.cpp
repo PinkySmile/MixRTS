@@ -444,8 +444,8 @@ namespace Netplay
 			peer.incoming.erase(index);
 			peer.nextInput = index + 1;
 			try {
-				peer.inputs.push_back(ReplayData::decodeTickActions(blob.data(), blob.size()));
-				for (auto &action : peer.inputs.back())
+				peer.inputs.push_back(ReplayData::decodeTickInput(blob.data(), blob.size()));
+				for (auto &action : peer.inputs.back().actions)
 					game->logger.debug("Inject action for " + std::to_string(peer.playerIndex) + ": " + ReplayData::tickActionToString(action));
 			} catch (const std::exception &e) {
 				this->_abort(std::string("Bad input: ") + e.what());
@@ -749,7 +749,7 @@ namespace Netplay
 		}
 	}
 
-	void Connection::send(const std::vector<ReplayAction> &actions)
+	void Connection::send(const TickInput &tick)
 	{
 		assert_exp(!this->_aborted && !this->_localQuit && this->_phase == Phase::Running);
 
@@ -757,20 +757,23 @@ namespace Netplay
 
 		if (this->_outgoing.size() <= index)
 			this->_outgoing.resize(index + 1);
-		this->_outgoing[index] = ReplayData::encodeTickActions(actions);
+		this->_outgoing[index] = ReplayData::encodeTickInput(tick);
 		for (Peer &peer : this->_peers)
 			this->_sendUnacked(peer);
 	}
 
-	std::list<std::vector<ReplayAction>> Connection::receive(size_t playerIndex)
+	std::list<TickInput> Connection::receive(size_t playerIndex)
 	{
 		Peer &peer = this->_peer(playerIndex);
-		std::list<std::vector<ReplayAction>> out;
+		std::list<TickInput> out;
 
 		out.swap(peer.inputs);
 		if (peer.left && !peer.surrenderQueued) {
 			peer.surrenderQueued = true;
-			out.push_back({UI::SurrenderEvent{false}});
+			TickInput tick;
+
+			tick.actions.push_back(UI::SurrenderEvent{false});
+			out.push_back(std::move(tick));
 		}
 		return out;
 	}

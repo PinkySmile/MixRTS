@@ -15,8 +15,8 @@ namespace Netplay
 
 	void RemoteInput::refresh()
 	{
-		for (std::vector<ReplayAction> &actions : this->_connection.receive(this->_playerIndex))
-			this->_buffer.push_back(std::move(actions));
+		for (TickInput &tick : this->_connection.receive(this->_playerIndex))
+			this->_buffer.push_back(std::move(tick));
 	}
 
 	bool RemoteInput::hasInputs()
@@ -28,7 +28,7 @@ namespace Netplay
 	{
 		assert_exp(this->hasInputs());
 		if (this->_buffer.empty())
-			this->_current.clear();
+			this->_current = {};
 		else {
 			this->_current = std::move(this->_buffer.front());
 			this->_buffer.pop_front();
@@ -37,6 +37,11 @@ namespace Netplay
 
 	std::vector<ReplayAction> RemoteInput::getActions() const
 	{
-		return this->_current;
+		return this->_current.actions;
+	}
+
+	ReplayInput RemoteInput::getInput() const
+	{
+		return this->_current.input;
 	}
 }

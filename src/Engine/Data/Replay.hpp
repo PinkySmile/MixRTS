@@ -6,8 +6,10 @@
 #define MIXRTS_REPLAY_HPP
 
 
+#include <bitset>
 #include <cstdint>
 #include <iosfwd>
+#include <optional>
 #include <string>
 #include <vector>
 #include <variant>
@@ -31,6 +33,62 @@ struct UIChanged {
 	uint32_t index = 0;
 };
 
+//! Raw keyboard key press (action id 203). `time` is milliseconds since the match started.
+struct KeyPressedEvent {
+	uint32_t time = 0;
+	uint8_t key = 0;
+};
+
+//! Raw keyboard key release (action id 204).
+struct KeyReleasedEvent {
+	uint32_t time = 0;
+	uint8_t key = 0;
+};
+
+//! Raw mouse button press (action id 205). `pos` is normalized to the screen, 0..65535.
+struct MouseButtonPressedEvent {
+	uint32_t time = 0;
+	uint8_t button = 0;
+	Vector2u pos;
+};
+
+//! Raw mouse button release (action id 206).
+struct MouseButtonReleasedEvent {
+	uint32_t time = 0;
+	uint8_t button = 0;
+	Vector2u pos;
+};
+
+//! Raw mouse wheel scroll (action id 207).
+struct MouseWheelScrolledEvent {
+	uint32_t time = 0;
+	uint8_t wheel = 0;
+	float delta = 0;
+	Vector2u pos;
+};
+
+//! Raw controller button press (action id 208).
+struct ControllerButtonPressedEvent {
+	uint32_t time = 0;
+	uint8_t joystick = 0;
+	uint8_t button = 0;
+};
+
+//! Raw controller button release (action id 209).
+struct ControllerButtonReleasedEvent {
+	uint32_t time = 0;
+	uint8_t joystick = 0;
+	uint8_t button = 0;
+};
+
+//! Raw controller axis move (action id 210).
+struct ControllerAxisMovedEvent {
+	uint32_t time = 0;
+	uint8_t joystick = 0;
+	uint8_t axis = 0;
+	float position = 0;
+};
+
 using ReplayAction = std::variant<
 	UI::StartBuildEvent,
 	UI::PlaceBuildEvent,
@@ -49,8 +107,35 @@ using ReplayAction = std::variant<
 	UI::SurrenderEvent,
 	ScreenSizeChanged,
 	SettingsChanged,
-	UIChanged
+	UIChanged,
+	KeyPressedEvent,
+	KeyReleasedEvent,
+	MouseButtonPressedEvent,
+	MouseButtonReleasedEvent,
+	MouseWheelScrolledEvent,
+	ControllerButtonPressedEvent,
+	ControllerButtonReleasedEvent,
+	ControllerAxisMovedEvent
 >;
+
+//! True for the raw keyboard, mouse and controller events (ids 203 to 210).
+[[nodiscard]] bool isRawInputAction(const ReplayAction &action);
+
+//! Mouse, keys and camera of one player on one tick, as stored in the replay input block.
+struct ReplayInput {
+	//! Screen position, each axis in 0..65535.
+	Vector2u mouse;
+	//! Bits 0-100: keyboard keys. Bits 101-105: mouse buttons. Bits 126-127: camera fields present.
+	std::bitset<128> keys;
+	std::optional<Vector2u> cameraPos;
+	std::optional<Vector2u> cameraSize;
+};
+
+//! One player's input and orders for one tick. This is what netplay sends.
+struct TickInput {
+	ReplayInput input;
+	std::vector<ReplayAction> actions;
+};
 
 //! One recorded action and the simulation tick it happened on (GameManager::getTick()).
 struct RecordedAction {
@@ -70,7 +155,8 @@ struct ReplayPlayerInfo {
 class MYDLL_API ReplayData {
 public:
 	static constexpr uint32_t MAGIC = 0x7D4E82AF;
-	static constexpr uint8_t VERSION = 1;
+	static constexpr uint8_t VERSION = 2;
+	static constexpr uint8_t VERSION_MIN = 1;
 	static constexpr uint8_t FLAG_SHORT_GAME = 1 << 0;
 	static constexpr uint8_t FLAG_RANDOM_SPAWN = 1 << 1;
 	static constexpr uint8_t FLAG_INPUTS = 1 << 7;
@@ -85,6 +171,10 @@ public:
 	uint32_t frameCount = 0;
 	//! Parallel to players. Actions are sparse and tagged with their simulation tick.
 	std::vector<std::vector<RecordedAction>> actions;
+	//! Parallel to players. One input per frame when the file recorded inputs. Empty otherwise.
+	std::vector<std::vector<ReplayInput>> inputs;
+	//! Milliseconds since the match started, one per frame. Empty means "estimate on save".
+	std::vector<uint32_t> timestamps;
 
 	static ReplayData load(const std::filesystem::path &path);
 	static ReplayData load(std::istream &stream);
@@ -99,6 +189,10 @@ public:
 	//! One replay-file player slot for a single tick: a u8 count, then that many actions.
 	static std::vector<uint8_t> encodeTickActions(const std::vector<ReplayAction> &actions);
 	static std::vector<ReplayAction> decodeTickActions(const uint8_t *data, size_t size);
+	//! Input block, then the same bytes as encodeTickActions.
+	static std::vector<uint8_t> encodeTickInput(const TickInput &tick);
+	static TickInput decodeTickInput(const uint8_t *data, size_t size);
+	static void writeInput(std::vector<uint8_t> &out, const ReplayInput &input);
 	//! Reads every complete action. A truncated trailing record is dropped.
 	static std::vector<RecordedAction> decodeActions(const uint8_t *data, size_t size);
 	//! header is a replay saved with no frames. Each buffer is the output of encodeAction for one player.
@@ -118,7 +212,9 @@ public:
 		uint32_t mapCrc,
 		const std::vector<uint32_t> &factionCrcs,
 		uint32_t frameCount,
-		std::vector<std::vector<RecordedAction>> actions
+		std::vector<std::vector<RecordedAction>> actions,
+		std::vector<std::vector<ReplayInput>> inputs = {},
+		std::vector<uint32_t> timestamps = {}
 	);
 };
 

@@ -58,8 +58,8 @@ namespace Netplay
 		//! A lobby PLAYER_LEFT. A peer of the running match is surrendered. Anyone else is ignored.
 		void peerLeft(uint8_t lobbyId);
 
-		void send(const std::vector<ReplayAction> &actions) override;
-		std::list<std::vector<ReplayAction>> receive(size_t playerIndex) override;
+		void send(const TickInput &tick) override;
+		std::list<TickInput> receive(size_t playerIndex) override;
 		[[nodiscard]] std::optional<uint32_t> quitIndex(size_t playerIndex) const override;
 		void timeSync(size_t playerIndex, int64_t diffUs, uint32_t tick) override;
 		void reportChecksum(uint32_t tick, uint64_t checksum) override;
@@ -119,7 +119,7 @@ namespace Netplay
 			uint32_t ackedByThem = 0;
 			uint32_t nextInput = 1;
 			std::map<uint32_t, std::vector<uint8_t>> incoming;
-			std::list<std::vector<ReplayAction>> inputs;
+			std::list<TickInput> inputs;
 			std::map<uint32_t, sf::Clock> sentPings;
 			std::map<uint32_t, uint64_t> pendingChecksums;
 			std::map<uint32_t, uint64_t> checksums;

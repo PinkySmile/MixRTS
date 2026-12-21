@@ -7,7 +7,8 @@ import sys
 
 
 MAGIC = 0x7D4E82AF
-VERSION = 1
+VERSION = 2
+VERSION_MIN = 1
 FLAG_SHORT_GAME = 1 << 0
 FLAG_RANDOM_SPAWN = 1 << 1
 FLAG_INPUTS = 1 << 7
@@ -47,9 +48,18 @@ ACTION_NAMES = {
 	11: "Stop",
 	12: "OpenQueue",
 	13: "CloseQueue",
+	14: "Surrender",
 	200: "ScreenSizeChanged",
 	201: "SettingsChanged",
 	202: "UIChanged",
+	203: "KeyPressed",
+	204: "KeyReleased",
+	205: "MouseButtonPressed",
+	206: "MouseButtonReleased",
+	207: "MouseWheelScrolled",
+	208: "ControllerButtonPressed",
+	209: "ControllerButtonReleased",
+	210: "ControllerAxisMoved",
 }
 
 
@@ -227,12 +237,33 @@ def read_action(reader):
 		detail = f"units {reader.indices()}"
 	elif action_id in (12, 13):
 		detail = reader.string()
+	elif action_id == 14:
+		detail = "left" if reader.u8() else "stayed"
 	elif action_id == 200:
 		detail = fmt_vec(reader.vec2s())
 	elif action_id == 201:
 		detail = f"scale {fmt_float(reader.f32())}"
-	else:
+	elif action_id == 202:
 		detail = f"ui {reader.u32()}"
+	elif action_id in (203, 204):
+		detail = f"time {reader.u32()} key {reader.u8()}"
+	elif action_id in (205, 206):
+		time = reader.u32()
+		button = reader.u8()
+		pos = reader.vec2s()
+		detail = f"time {time} button {button} at ({pos[0] / 65535.0:.4f}, {pos[1] / 65535.0:.4f})"
+	elif action_id == 207:
+		time = reader.u32()
+		wheel = reader.u8()
+		delta = reader.f32()
+		pos = reader.vec2s()
+		detail = f"time {time} wheel {wheel} delta {fmt_float(delta)} at ({pos[0] / 65535.0:.4f}, {pos[1] / 65535.0:.4f})"
+	elif action_id in (208, 209):
+		detail = f"time {reader.u32()} joystick {reader.u8()} button {reader.u8()}"
+	elif action_id == 210:
+		detail = f"time {reader.u32()} joystick {reader.u8()} axis {reader.u8()} position {fmt_float(reader.f32())}"
+	else:
+		raise ReplayError(f"replay action {action_id} has no decoder")
 	return f"{name} {detail}"
 
 
@@ -244,10 +275,11 @@ def load_replay(path):
 	if magic != MAGIC:
 		raise ReplayError(f"not a replay file (magic 0x{magic:08X})")
 	version = reader.u8()
-	if version != VERSION:
+	if version < VERSION_MIN or version > VERSION:
 		raise ReplayError(f"unsupported replay version {version}")
 
 	replay = {
+		"version": version,
 		"seed": reader.u32(),
 		"map": reader.string(),
 		"map_crc": reader.u32(),
@@ -268,13 +300,18 @@ def load_replay(path):
 		})
 	frame_count = reader.u32()
 	has_inputs = replay["flags"] & FLAG_INPUTS
-	for _ in range(frame_count):
-		frame = []
+	for frame_index in range(frame_count):
+		if version >= 2:
+			timestamp = reader.u32()
+		else:
+			speed = replay["speed"] if replay["speed"] else 1.0
+			timestamp = int((frame_index + 1) * 20.0 / speed)
+		frame = {"timestamp": timestamp, "players": []}
 		for _player in range(player_count):
 			state = read_input(reader) if has_inputs else None
 			count = reader.u8()
 			actions = [read_action(reader) for _action in range(count)]
-			frame.append({"input": state, "actions": actions})
+			frame["players"].append({"input": state, "actions": actions})
 		replay["frames"].append(frame)
 	replay["trailing"] = len(data) - reader.i
 	replay["size"] = len(data)
@@ -286,7 +323,7 @@ def dump_replay(replay, all_frames, out):
 	frame_count = len(replay["frames"])
 	duration = frame_count / (50.0 * speed) if speed else 0.0
 	print(f"size: {replay['size']} bytes", file=out)
-	print(f"version: {VERSION}", file=out)
+	print(f"version: {replay['version']}", file=out)
 	print(f"seed: {replay['seed']}", file=out)
 	print(f"map: {replay['map']}", file=out)
 	print(f"map crc: 0x{replay['map_crc']:08X}", file=out)
@@ -310,7 +347,7 @@ def dump_replay(replay, all_frames, out):
 	shown = 0
 	for tick, frame in enumerate(replay["frames"], start=1):
 		lines = []
-		for index, player_frame in enumerate(frame):
+		for index, player_frame in enumerate(frame["players"]):
 			state = player_frame["input"]
 			if state is not None and not input_is_empty(state):
 				lines.append(f"  player {index + 1} input {fmt_input(state)}")
@@ -319,7 +356,7 @@ def dump_replay(replay, all_frames, out):
 		if not lines and not all_frames:
 			continue
 		shown += 1
-		print(f"tick {tick}", file=out)
+		print(f"tick {tick} t={frame['timestamp']}ms", file=out)
 		for line in lines:
 			print(line, file=out)
 	if not all_frames:

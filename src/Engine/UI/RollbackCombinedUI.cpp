@@ -5,6 +5,10 @@
 #include "RollbackCombinedUI.hpp"
 #include "ActionConversion.hpp"
 
+void RollbackCombinedUI::_captureInput()
+{
+}
+
 void RollbackCombinedUI::setActions(std::vector<ReplayAction> actions)
 {
 	this->_actions = std::move(actions);

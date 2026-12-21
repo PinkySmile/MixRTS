@@ -48,6 +48,7 @@ Settings::Settings(const std::filesystem::path &path, std::random_device &rng) :
 	this->locale = "en";
 	this->loading = LOADING_LAZY;
 	this->playerName = "Commander";
+	this->extraInputEvents = false;
 	this->playerColor.h = rng() % 360;
 	this->playerColor.s = rng() % 1001;
 	this->playerColor.l = rng() % 1001;
@@ -68,6 +69,8 @@ Settings::Settings(const std::filesystem::path &path, std::random_device &rng) :
 					this->loading = json["loading"];
 				if (json.contains("player_name"))
 					this->playerName = json["player_name"];
+				if (json.contains("extra_input_events"))
+					this->extraInputEvents = json["extra_input_events"];
 				if (json.contains("player_color")) {
 					this->playerColor.h = json["player_color"]["h"];
 					this->playerColor.s = json["player_color"]["s"];
@@ -95,6 +98,7 @@ void Settings::save()
 		{ "locale", this->locale },
 		{ "loading", this->loading },
 		{ "player_name", this->playerName },
+		{ "extra_input_events", this->extraInputEvents },
 		{ "player_color", {
 			{ "h", this->playerColor.h },
 			{ "s", this->playerColor.s },

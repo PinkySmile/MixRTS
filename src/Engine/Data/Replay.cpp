@@ -7,6 +7,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 #include "Replay.hpp"
 
 #include "Debug/Profiler.hpp"
@@ -81,6 +82,28 @@ public:
 		assert_msg(v.x <= 65535 && v.y <= 65535, "Replay coordinate does not fit in 16 bits");
 		this->u16(static_cast<uint16_t>(v.x));
 		this->u16(static_cast<uint16_t>(v.y));
+	}
+
+	void input(const ReplayInput &value)
+	{
+		std::bitset<128> bits = value.keys;
+
+		bits[126] = value.cameraPos.has_value();
+		bits[127] = value.cameraSize.has_value();
+		this->u16(static_cast<uint16_t>(value.mouse.x));
+		this->u16(static_cast<uint16_t>(value.mouse.y));
+		for (size_t i = 0; i < 16; i++) {
+			uint8_t byte = 0;
+
+			for (size_t bit = 0; bit < 8; bit++)
+				if (bits[i * 8 + bit])
+					byte |= static_cast<uint8_t>(1u << bit);
+			this->u8(byte);
+		}
+		if (value.cameraPos)
+			this->vec2s(*value.cameraPos);
+		if (value.cameraSize)
+			this->vec2s(*value.cameraSize);
 	}
 
 	void indices(const std::vector<unsigned> &values)
@@ -183,19 +206,26 @@ public:
 		return values;
 	}
 
-	void skipInput()
+	ReplayInput input()
 	{
-		this->u16();
-		this->u16();
+		ReplayInput value;
+
+		value.mouse = {this->u16(), this->u16()};
 
 		uint8_t bits[16];
-		this->bytes(bits, 16);
 
+		this->bytes(bits, 16);
+		for (size_t i = 0; i < 16; i++)
+			for (size_t bit = 0; bit < 8; bit++)
+				value.keys[i * 8 + bit] = (bits[i] >> bit) & 1;
 		// Bit 126: camera position. Bit 127: camera size. Both are Vector2s.
-		if ((bits[15] >> 6) & 1)
-			this->u32();
-		if ((bits[15] >> 7) & 1)
-			this->u32();
+		if (value.keys[126])
+			value.cameraPos = this->vec2s();
+		if (value.keys[127])
+			value.cameraSize = this->vec2s();
+		value.keys[126] = false;
+		value.keys[127] = false;
+		return value;
 	}
 };
 
@@ -218,6 +248,14 @@ enum ActionId : uint8_t {
 	ACT_SCREEN = 200,
 	ACT_SETTINGS = 201,
 	ACT_UI = 202,
+	ACT_KEY_PRESSED = 203,
+	ACT_KEY_RELEASED = 204,
+	ACT_MOUSE_PRESSED = 205,
+	ACT_MOUSE_RELEASED = 206,
+	ACT_MOUSE_WHEEL = 207,
+	ACT_PAD_PRESSED = 208,
+	ACT_PAD_RELEASED = 209,
+	ACT_PAD_AXIS = 210,
 };
 
 void writeReplayAction(BinaryWriter &out, const ReplayAction &action)
@@ -286,6 +324,46 @@ void writeReplayAction(BinaryWriter &out, const ReplayAction &action)
 		} else if constexpr (std::is_same_v<T, UIChanged>) {
 			out.u8(ACT_UI);
 			out.u32(arg.index);
+		} else if constexpr (std::is_same_v<T, KeyPressedEvent>) {
+			out.u8(ACT_KEY_PRESSED);
+			out.u32(arg.time);
+			out.u8(arg.key);
+		} else if constexpr (std::is_same_v<T, KeyReleasedEvent>) {
+			out.u8(ACT_KEY_RELEASED);
+			out.u32(arg.time);
+			out.u8(arg.key);
+		} else if constexpr (std::is_same_v<T, MouseButtonPressedEvent>) {
+			out.u8(ACT_MOUSE_PRESSED);
+			out.u32(arg.time);
+			out.u8(arg.button);
+			out.vec2s(arg.pos);
+		} else if constexpr (std::is_same_v<T, MouseButtonReleasedEvent>) {
+			out.u8(ACT_MOUSE_RELEASED);
+			out.u32(arg.time);
+			out.u8(arg.button);
+			out.vec2s(arg.pos);
+		} else if constexpr (std::is_same_v<T, MouseWheelScrolledEvent>) {
+			out.u8(ACT_MOUSE_WHEEL);
+			out.u32(arg.time);
+			out.u8(arg.wheel);
+			out.f32(arg.delta);
+			out.vec2s(arg.pos);
+		} else if constexpr (std::is_same_v<T, ControllerButtonPressedEvent>) {
+			out.u8(ACT_PAD_PRESSED);
+			out.u32(arg.time);
+			out.u8(arg.joystick);
+			out.u8(arg.button);
+		} else if constexpr (std::is_same_v<T, ControllerButtonReleasedEvent>) {
+			out.u8(ACT_PAD_RELEASED);
+			out.u32(arg.time);
+			out.u8(arg.joystick);
+			out.u8(arg.button);
+		} else if constexpr (std::is_same_v<T, ControllerAxisMovedEvent>) {
+			out.u8(ACT_PAD_AXIS);
+			out.u32(arg.time);
+			out.u8(arg.joystick);
+			out.u8(arg.axis);
+			out.f32(arg.position);
 		} else
 			static_assert(false, "Unhandled replay action");
 	}, action);
@@ -347,8 +425,103 @@ ReplayAction readReplayAction(BinaryReader &in)
 		return SettingsChanged{in.f32()};
 	case ACT_UI:
 		return UIChanged{in.u32()};
+	case ACT_KEY_PRESSED: {
+		uint32_t time = in.u32();
+
+		return KeyPressedEvent{time, in.u8()};
+	}
+	case ACT_KEY_RELEASED: {
+		uint32_t time = in.u32();
+
+		return KeyReleasedEvent{time, in.u8()};
+	}
+	case ACT_MOUSE_PRESSED: {
+		uint32_t time = in.u32();
+		uint8_t button = in.u8();
+
+		return MouseButtonPressedEvent{time, button, in.vec2s()};
+	}
+	case ACT_MOUSE_RELEASED: {
+		uint32_t time = in.u32();
+		uint8_t button = in.u8();
+
+		return MouseButtonReleasedEvent{time, button, in.vec2s()};
+	}
+	case ACT_MOUSE_WHEEL: {
+		uint32_t time = in.u32();
+		uint8_t wheel = in.u8();
+		float delta = in.f32();
+
+		return MouseWheelScrolledEvent{time, wheel, delta, in.vec2s()};
+	}
+	case ACT_PAD_PRESSED: {
+		uint32_t time = in.u32();
+		uint8_t joystick = in.u8();
+
+		return ControllerButtonPressedEvent{time, joystick, in.u8()};
+	}
+	case ACT_PAD_RELEASED: {
+		uint32_t time = in.u32();
+		uint8_t joystick = in.u8();
+
+		return ControllerButtonReleasedEvent{time, joystick, in.u8()};
+	}
+	case ACT_PAD_AXIS: {
+		uint32_t time = in.u32();
+		uint8_t joystick = in.u8();
+		uint8_t axis = in.u8();
+
+		return ControllerAxisMovedEvent{time, joystick, axis, in.f32()};
+	}
 	default:
 		assert_not_reached_msg("Unknown replay action");
+	}
+}
+
+}
+
+bool isRawInputAction(const ReplayAction &action)
+{
+	return std::visit([](auto &&arg) {
+		using T = std::decay_t<decltype(arg)>;
+
+		return std::is_same_v<T, KeyPressedEvent> || std::is_same_v<T, KeyReleasedEvent> ||
+			std::is_same_v<T, MouseButtonPressedEvent> || std::is_same_v<T, MouseButtonReleasedEvent> ||
+			std::is_same_v<T, MouseWheelScrolledEvent> || std::is_same_v<T, ControllerButtonPressedEvent> ||
+			std::is_same_v<T, ControllerButtonReleasedEvent> ||
+			std::is_same_v<T, ControllerAxisMovedEvent>;
+	}, action);
+}
+
+namespace {
+
+//! Milliseconds of one tick at this game speed. 50 ticks per second at speed 1.
+uint32_t estimatedTimestamp(uint32_t frame, float speed)
+{
+	if (speed <= 0)
+		speed = 1;
+	return static_cast<uint32_t>(static_cast<double>(frame) * 20.0 / static_cast<double>(speed));
+}
+
+void padReplay(ReplayData &data)
+{
+	if (data.timestamps.size() > data.frameCount)
+		data.timestamps.resize(data.frameCount);
+	while (data.timestamps.size() < data.frameCount)
+		data.timestamps.push_back(estimatedTimestamp(static_cast<uint32_t>(data.timestamps.size() + 1), data.speed));
+
+	if (data.inputs.empty())
+		return;
+	data.inputs.resize(data.players.size());
+	for (auto &player : data.inputs) {
+		ReplayInput last;
+
+		if (!player.empty())
+			last = player.back();
+		if (player.size() > data.frameCount)
+			player.resize(data.frameCount);
+		while (player.size() < data.frameCount)
+			player.push_back(last);
 	}
 }
 
@@ -398,7 +571,10 @@ ReplayData ReplayData::load(std::istream &stream)
 	ReplayData data;
 
 	assert_msg(in.u32() == MAGIC, "Not a replay file");
-	assert_msg(in.u8() == VERSION, "Unsupported replay version");
+
+	uint8_t version = in.u8();
+
+	assert_msg(version >= VERSION_MIN && version <= VERSION, "Unsupported replay version");
 	data.seed = in.u32();
 	data.map = in.str();
 	data.mapCrc = in.u32();
@@ -421,10 +597,17 @@ ReplayData ReplayData::load(std::istream &stream)
 	data.frameCount = in.u32();
 
 	bool hasInputs = data.flags & FLAG_INPUTS;
+
+	if (hasInputs)
+		data.inputs.resize(playerCount);
 	for (uint32_t frame = 0; frame < data.frameCount; frame++) {
+		if (version >= 2)
+			data.timestamps.push_back(in.u32());
+		else
+			data.timestamps.push_back(estimatedTimestamp(frame + 1, data.speed));
 		for (size_t player = 0; player < playerCount; player++) {
 			if (hasInputs)
-				in.skipInput();
+				data.inputs[player].push_back(in.input());
 
 			uint8_t count = in.u8();
 			for (uint8_t i = 0; i < count; i++)
@@ -446,25 +629,35 @@ void ReplayData::save(std::ostream &stream) const
 {
 	assert_exp(this->actions.size() == this->players.size());
 
-	BinaryWriter out{stream};
-	std::vector<std::vector<std::vector<ReplayAction>>> frames(this->frameCount, std::vector<std::vector<ReplayAction>>(this->players.size()));
+	ReplayData padded = *this;
 
-	for (size_t player = 0; player < this->actions.size(); player++) {
-		for (const auto &recorded : this->actions[player]) {
-			assert_msg(recorded.frame >= 1 && recorded.frame <= this->frameCount, "Replay action is outside the recorded frames");
+	padReplay(padded);
+
+	BinaryWriter out{stream};
+	std::vector<std::vector<std::vector<ReplayAction>>> frames(padded.frameCount, std::vector<std::vector<ReplayAction>>(padded.players.size()));
+	bool hasInputs = !padded.inputs.empty();
+
+	for (size_t player = 0; player < padded.actions.size(); player++) {
+		for (const auto &recorded : padded.actions[player]) {
+			assert_msg(recorded.frame >= 1 && recorded.frame <= padded.frameCount, "Replay action is outside the recorded frames");
 			frames[recorded.frame - 1][player].push_back(recorded.action);
 		}
 	}
 
+	uint8_t flags = static_cast<uint8_t>(padded.flags & ~FLAG_INPUTS);
+
+	if (hasInputs)
+		flags |= FLAG_INPUTS;
+
 	out.u32(MAGIC);
 	out.u8(VERSION);
-	out.u32(this->seed);
-	out.str(this->map);
-	out.u32(this->mapCrc);
-	out.f32(this->speed);
-	out.u8(this->flags & ~FLAG_INPUTS);
-	out.u8(static_cast<uint8_t>(this->players.size()));
-	for (const auto &player : this->players) {
+	out.u32(padded.seed);
+	out.str(padded.map);
+	out.u32(padded.mapCrc);
+	out.f32(padded.speed);
+	out.u8(flags);
+	out.u8(static_cast<uint8_t>(padded.players.size()));
+	for (const auto &player : padded.players) {
 		out.str(player.name);
 		out.str(player.faction);
 		out.u32(player.factionCrc);
@@ -474,9 +667,14 @@ void ReplayData::save(std::ostream &stream) const
 		out.u16(player.color.l);
 		out.u8(player.team);
 	}
-	out.u32(this->frameCount);
-	for (const auto &frame : frames) {
-		for (const auto &playerFrame : frame) {
+	out.u32(padded.frameCount);
+	for (uint32_t frame = 0; frame < padded.frameCount; frame++) {
+		out.u32(padded.timestamps[frame]);
+		for (size_t player = 0; player < padded.players.size(); player++) {
+			const auto &playerFrame = frames[frame][player];
+
+			if (hasInputs)
+				out.input(padded.inputs[player][frame]);
 			assert_msg(playerFrame.size() <= 255, "Too many actions in one replay frame");
 			out.u8(static_cast<uint8_t>(playerFrame.size()));
 			for (const auto &action : playerFrame)
@@ -513,12 +711,15 @@ ReplayData ReplayData::fromGame(
 	uint32_t mapCrc,
 	const std::vector<uint32_t> &factionCrcs,
 	uint32_t frameCount,
-	std::vector<std::vector<RecordedAction>> actions
+	std::vector<std::vector<RecordedAction>> actions,
+	std::vector<std::vector<ReplayInput>> inputs,
+	std::vector<uint32_t> timestamps
 )
 {
 	PROFILE_SCOPE("Save replay");
 	assert_exp(factionCrcs.size() == params.players.size());
 	assert_exp(actions.size() == params.players.size());
+	assert_exp(inputs.empty() || inputs.size() == params.players.size());
 
 	ReplayData data;
 
@@ -533,6 +734,9 @@ ReplayData ReplayData::fromGame(
 		data.flags |= FLAG_RANDOM_SPAWN;
 	data.frameCount = frameCount;
 	data.actions = std::move(actions);
+	data.inputs = std::move(inputs);
+	data.timestamps = std::move(timestamps);
+	padReplay(data);
 	for (size_t i = 0; i < params.players.size(); i++) {
 		const auto &player = params.players[i];
 
@@ -586,6 +790,53 @@ std::vector<uint8_t> ReplayData::encodeTickActions(const std::vector<ReplayActio
 	std::string bytes = stream.str();
 
 	return {bytes.begin(), bytes.end()};
+}
+
+std::vector<uint8_t> ReplayData::encodeTickInput(const TickInput &tick)
+{
+	assert_exp(tick.actions.size() <= 255);
+
+	std::ostringstream stream{std::ios::out | std::ios::binary};
+	BinaryWriter writer{stream};
+
+	writer.input(tick.input);
+	writer.u8(static_cast<uint8_t>(tick.actions.size()));
+	for (const ReplayAction &action : tick.actions)
+		::writeReplayAction(writer, action);
+
+	std::string bytes = stream.str();
+
+	return {bytes.begin(), bytes.end()};
+}
+
+TickInput ReplayData::decodeTickInput(const uint8_t *data, size_t size)
+{
+	std::istringstream stream{std::string(reinterpret_cast<const char *>(data), size), std::ios::in | std::ios::binary};
+	BinaryReader reader{stream};
+	TickInput tick;
+
+	tick.input = reader.input();
+
+	uint8_t count = reader.u8();
+
+	tick.actions.reserve(count);
+	for (uint8_t i = 0; i < count; i++)
+		tick.actions.push_back(::readReplayAction(reader));
+	stream.peek();
+	assert_msg(stream.eof(), "Tick input blob has trailing bytes");
+	return tick;
+}
+
+void ReplayData::writeInput(std::vector<uint8_t> &out, const ReplayInput &input)
+{
+	std::ostringstream stream{std::ios::out | std::ios::binary};
+	BinaryWriter writer{stream};
+
+	writer.input(input);
+
+	std::string bytes = stream.str();
+
+	out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
 std::vector<ReplayAction> ReplayData::decodeTickActions(const uint8_t *data, size_t size)
@@ -736,6 +987,22 @@ std::string ReplayData::tickActionToString(const ReplayAction &action)
 			return "SettingsChanged(scale=" + floatString(arg.scale) + ")";
 		else if constexpr (std::is_same_v<T, UIChanged>)
 			return "UIChanged(index=" + std::to_string(arg.index) + ")";
+		else if constexpr (std::is_same_v<T, KeyPressedEvent>)
+			return "KeyPressedEvent(time=" + std::to_string(arg.time) + ", key=" + std::to_string(arg.key) + ")";
+		else if constexpr (std::is_same_v<T, KeyReleasedEvent>)
+			return "KeyReleasedEvent(time=" + std::to_string(arg.time) + ", key=" + std::to_string(arg.key) + ")";
+		else if constexpr (std::is_same_v<T, MouseButtonPressedEvent>)
+			return "MouseButtonPressedEvent(time=" + std::to_string(arg.time) + ", button=" + std::to_string(arg.button) + ", pos=" + vec2(arg.pos) + ")";
+		else if constexpr (std::is_same_v<T, MouseButtonReleasedEvent>)
+			return "MouseButtonReleasedEvent(time=" + std::to_string(arg.time) + ", button=" + std::to_string(arg.button) + ", pos=" + vec2(arg.pos) + ")";
+		else if constexpr (std::is_same_v<T, MouseWheelScrolledEvent>)
+			return "MouseWheelScrolledEvent(time=" + std::to_string(arg.time) + ", wheel=" + std::to_string(arg.wheel) + ", delta=" + floatString(arg.delta) + ", pos=" + vec2(arg.pos) + ")";
+		else if constexpr (std::is_same_v<T, ControllerButtonPressedEvent>)
+			return "ControllerButtonPressedEvent(time=" + std::to_string(arg.time) + ", joystick=" + std::to_string(arg.joystick) + ", button=" + std::to_string(arg.button) + ")";
+		else if constexpr (std::is_same_v<T, ControllerButtonReleasedEvent>)
+			return "ControllerButtonReleasedEvent(time=" + std::to_string(arg.time) + ", joystick=" + std::to_string(arg.joystick) + ", button=" + std::to_string(arg.button) + ")";
+		else if constexpr (std::is_same_v<T, ControllerAxisMovedEvent>)
+			return "ControllerAxisMovedEvent(time=" + std::to_string(arg.time) + ", joystick=" + std::to_string(arg.joystick) + ", axis=" + std::to_string(arg.axis) + ", position=" + floatString(arg.position) + ")";
 		else
 			static_assert(false, "Unhandled replay action");
 	}, action);

@@ -27,7 +27,7 @@ namespace Netplay
 	{
 		assert_exp(this->_inner->hasInputs());
 		this->_inner->update();
-		this->_buffer.push_back(this->_inner->getActions());
+		this->_buffer.push_back(TickInput{this->_inner->getInput(), this->_inner->getActions()});
 	}
 
 	void DelayInput::fillBuffer()
@@ -57,7 +57,12 @@ namespace Netplay
 
 	std::vector<ReplayAction> DelayInput::getActions() const
 	{
-		return this->_current;
+		return this->_current.actions;
+	}
+
+	ReplayInput DelayInput::getInput() const
+	{
+		return this->_current.input;
 	}
 
 	uint32_t DelayInput::getDelay() const

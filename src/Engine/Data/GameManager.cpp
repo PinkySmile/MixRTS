@@ -218,7 +218,7 @@ void GameManager::addPlayer(size_t factionIndex, const HSLColor &color, Vector2i
 
 void GameManager::_checkScroll()
 {
-	if (game->paused)
+	if (game->paused || this->_inputLocked)
 		return;
 
 	Vector2u size = game->screen->getSize();
@@ -981,6 +981,7 @@ void GameManager::_recomputeLocked()
 void GameManager::consumeEvent(const Event &event)
 {
 	PROFILE_SCOPE("manager");
+	this->_input.handle(event);
 	if (auto keyPressed = event.getIf<sf::Event::KeyPressed>()) {
 		for (auto &p : this->_players)
 			p.keyPressed(*keyPressed);
@@ -1040,6 +1041,61 @@ void GameManager::consumeGeneralEvent(const sf::Event &event)
 		else if (keyPressed->code == sf::Keyboard::Key::F12)
 			this->_forceStep = true;
 	}
+}
+
+void GameManager::startInputMatch()
+{
+	this->_input.startMatch();
+}
+
+uint32_t GameManager::inputTime() const
+{
+	return this->_input.now();
+}
+
+void GameManager::setInputLocked(bool locked)
+{
+	this->_inputLocked = locked;
+}
+
+TickInput GameManager::sampleInput(size_t maxEvents)
+{
+	TickInput tick;
+	Vector2u screen = game->screen->getSize();
+	Vector2i mouse = game->screen->getMousePosition();
+
+	auto axis = [](int value, unsigned extent) -> unsigned {
+		if (extent == 0)
+			return 0;
+		if (value < 0)
+			value = 0;
+		if (static_cast<unsigned>(value) > extent)
+			value = static_cast<int>(extent);
+		return static_cast<unsigned>((static_cast<uint64_t>(value) * 65535u) / extent);
+	};
+
+	tick.input.mouse = {axis(mouse.x, screen.x), axis(mouse.y, screen.y)};
+	tick.input.keys = this->_input.sampleKeys();
+
+	float zoom = this->_cameraZoom > 0 ? this->_cameraZoom : 1;
+	auto clampCoord = [](float value) -> unsigned {
+		if (value < 0)
+			return 0;
+		if (value > 65535)
+			return 65535;
+		return static_cast<unsigned>(value);
+	};
+
+	tick.input.cameraPos = Vector2u{
+		clampCoord(this->_cameraTranslate.x),
+		clampCoord(this->_cameraTranslate.y)
+	};
+	tick.input.cameraSize = Vector2u{
+		clampCoord(static_cast<float>(screen.x) / zoom),
+		clampCoord(static_cast<float>(screen.y) / zoom)
+	};
+	tick.actions = this->_input.takeEvents(maxEvents);
+	return tick;
 }
 
 bool GameManager::canSpawnBuilding(size_t owner, Vector2i absPos, const std::string &id, const std::vector<unsigned> &exclusionList) const

@@ -23,6 +23,10 @@ ReplayCombinedUI::ReplayCombinedUI(
 {
 }
 
+void ReplayCombinedUI::_captureInput()
+{
+}
+
 void ReplayCombinedUI::update()
 {
 	// The viewer's screen and scale are not part of the recorded game.
@@ -49,7 +53,7 @@ std::optional<UI::Event> ReplayCombinedUI::pollEvent()
 			this->_applyUi(changed->index);
 			continue;
 		}
-		if (std::holds_alternative<ScreenSizeChanged>(action) || std::holds_alternative<SettingsChanged>(action))
+		if (std::holds_alternative<ScreenSizeChanged>(action) || std::holds_alternative<SettingsChanged>(action) || isRawInputAction(action))
 			continue;
 		return toUiEvent(action);
 	}

@@ -39,7 +39,9 @@ namespace Netplay
 		_localIndex(localIndex),
 		_delay(delay),
 		_tickUs(tickUs),
-		_log(inputs.size())
+		_log(inputs.size()),
+		_inputLog(inputs.size()),
+		_lastInput(inputs.size())
 	{
 		assert_exp(this->_tickUs > 0);
 		assert_exp(this->_localIndex < this->_inputs.size());
@@ -68,7 +70,30 @@ namespace Netplay
 
 	bool RollbackMachine::_same(const std::vector<ReplayAction> &left, const std::vector<ReplayAction> &right)
 	{
-		return ReplayData::encodeTickActions(left) == ReplayData::encodeTickActions(right);
+		auto strip = [](const std::vector<ReplayAction> &actions) {
+			std::vector<ReplayAction> kept;
+
+			kept.reserve(actions.size());
+			for (const ReplayAction &action : actions)
+				if (!isRawInputAction(action))
+					kept.push_back(action);
+			return kept;
+		};
+
+		return ReplayData::encodeTickActions(strip(left)) == ReplayData::encodeTickActions(strip(right));
+	}
+
+	uint32_t RollbackMachine::_now() const
+	{
+		if (this->now)
+			return this->now();
+		int64_t ms = this->_clock.getElapsedTime().asMilliseconds();
+
+		if (ms < 0)
+			return 0;
+		if (ms > UINT32_MAX)
+			return UINT32_MAX;
+		return static_cast<uint32_t>(ms);
 	}
 
 	void RollbackMachine::_push(std::deque<int64_t> &samples, int64_t value)
@@ -97,7 +122,9 @@ namespace Netplay
 		assert_exp(input.hasInputs());
 		input.update();
 		data.inputs[player].actions = input.getActions();
+		data.inputs[player].input = input.getInput();
 		data.inputs[player].predicted = false;
+		this->_lastInput[player] = data.inputs[player].input;
 	}
 
 	void RollbackMachine::_logConfirmed()
@@ -121,8 +148,10 @@ namespace Netplay
 			std::vector<std::vector<ReplayAction>> actions;
 
 			actions.reserve(it->inputs.size());
+			this->_timestamps.push_back(it->timestampMs);
 			for (size_t player = 0; player < it->inputs.size(); player++) {
 				actions.push_back(it->inputs[player].actions);
+				this->_inputLog[player].push_back(it->inputs[player].input);
 				for (const ReplayAction &action : it->inputs[player].actions)
 					this->_log[player].push_back(RecordedAction{static_cast<uint32_t>(it->tick), action});
 			}
@@ -386,11 +415,14 @@ namespace Netplay
 
 			data.clock.restart();
 			data.inputs.resize(this->_inputs.size());
+			data.timestampMs = this->_now();
 			for (size_t player = 0; player < this->_inputs.size(); player++) {
 				if (this->_inputs[player]->hasInputs())
 					this->_consume(data, player);
-				else
+				else {
 					data.inputs[player].predicted = true;
+					data.inputs[player].input = this->_lastInput[player];
+				}
 			}
 			this->_sim.save(data.state);
 			if (!this->_apply(data)) {
@@ -465,6 +497,16 @@ namespace Netplay
 	std::vector<std::vector<RecordedAction>> RollbackMachine::confirmedLog() const
 	{
 		return this->_log;
+	}
+
+	std::vector<std::vector<ReplayInput>> RollbackMachine::confirmedInputs() const
+	{
+		return this->_inputLog;
+	}
+
+	std::vector<uint32_t> RollbackMachine::confirmedTimestamps() const
+	{
+		return this->_timestamps;
 	}
 
 	const GameManager::GameStateSnapshot *RollbackMachine::confirmedState() const

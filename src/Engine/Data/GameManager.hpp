@@ -19,6 +19,7 @@
 #include "Map.hpp"
 #include "Debug/DebugOptions.hpp"
 #include "UI/CombinedUI.hpp"
+#include "Data/InputTracker.hpp"
 #include "Data/StateRegistry.hpp"
 #include "Data/StateStream.hpp"
 
@@ -107,6 +108,14 @@ public:
 	const LoadedMap &getLoadedMap() const;
 	void consumeEvent(const sf::Event &event);
 	void consumeGeneralEvent(const sf::Event &event);
+	//! Restarts the input clock. Call when the match actually starts.
+	void startInputMatch();
+	//! Milliseconds since startInputMatch().
+	[[nodiscard]] uint32_t inputTime() const;
+	//! Mouse, keys, camera and up to maxEvents raw events for the local player.
+	[[nodiscard]] TickInput sampleInput(size_t maxEvents);
+	//! While set, edge scrolling does not move the camera.
+	void setInputLocked(bool locked);
 	bool isAreaFree(const Vector2i &pos, const Vector2u &size, const std::vector<unsigned> &exclusion = {}, bool stackable = false, bool notSolid = false) const;
 	GameObject *getObjectInArea(const Vector2i &pos, const Vector2u &size, bool partial=true, const std::function<bool (GameObject *)> &fct={});
 	void getObjectsInArea(const Vector2i &pos, const Vector2u &size, std::vector<GameObject *> &objects, bool partial=true, const std::function<bool (GameObject *)> &fct={});
@@ -233,6 +242,8 @@ private:
 	bool _isDebugUnlocked = false;
 	bool _paused = false;
 	bool _forceStep = false;
+	bool _inputLocked = false;
+	InputTracker _input;
 
 	template<typename T>
 	void _checkObjectLocked(const std::string &name, T &object, Player &owner);

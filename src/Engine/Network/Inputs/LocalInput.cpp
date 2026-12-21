@@ -3,6 +3,7 @@
 //
 
 #include "LocalInput.hpp"
+#include "Resources/Game.hpp"
 #include "UI/ActionConversion.hpp"
 
 namespace Netplay
@@ -22,14 +23,32 @@ namespace Netplay
 	{
 		std::vector<ReplayAction> actions;
 
-		while (std::optional<UI::Event> event = this->_ui.CombinedUI::pollEvent())
+		// A tick holds at most 255 actions. The rest stay queued for the next tick.
+		while (actions.size() < 255) {
+			std::optional<UI::Event> event = this->_ui.CombinedUI::pollEvent();
+
+			if (!event)
+				break;
 			actions.push_back(toReplayAction(*event));
-		this->_current = actions;
-		this->_connection.send(actions);
+		}
+
+		TickInput sample;
+
+		if (game && game->game)
+			sample = game->game->sampleInput(255 - actions.size());
+		actions.insert(actions.end(), sample.actions.begin(), sample.actions.end());
+		this->_current.input = sample.input;
+		this->_current.actions = std::move(actions);
+		this->_connection.send(this->_current);
 	}
 
 	std::vector<ReplayAction> LocalInput::getActions() const
 	{
-		return this->_current;
+		return this->_current.actions;
+	}
+
+	ReplayInput LocalInput::getInput() const
+	{
+		return this->_current.input;
 	}
 }

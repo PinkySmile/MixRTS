@@ -2,6 +2,7 @@
 // Created by PinkySmile on 30/11/2026.
 //
 
+#include <algorithm>
 #include <cstdio>
 #include <ctime>
 #include "Resources/Game.hpp"
@@ -39,9 +40,15 @@ NetworkInGame::NetworkInGame(
 			connection->peerLeft(id);
 		};
 	}
+	this->_waitPanel = tgui::Panel::create({"100%", "100%"});
+	this->_waitPanel->getRenderer()->setBackgroundColor(tgui::Color(64, 64, 64, 170));
 	this->_waitLabel = tgui::Label::create("Waiting for players");
-	this->_waitLabel->setPosition({20, 20});
-	this->_panel->add(this->_waitLabel);
+	this->_waitLabel->setPosition({"50%", "50%"});
+	this->_waitLabel->setOrigin(0.5f, 0.5f);
+	this->_waitPanel->add(this->_waitLabel);
+	this->_panel->add(this->_waitPanel);
+	game->gui.unfocusAllWidgets();
+	game->game->setInputLocked(true);
 	this->_net->onAbort = [this](const std::string &why) {
 		this->_netError = why;
 	};
@@ -81,8 +88,12 @@ void NetworkInGame::_endNet()
 		tick = static_cast<uint32_t>(this->_rollback->simulatedTick());
 	if (this->_net && !this->_net->aborted()) {
 		// Closing the window mid-match is a surrender, so the other players keep playing.
-		if (this->_net->phase() == Netplay::Phase::Running && game->game && !game->game->finished)
-			this->_net->send({UI::SurrenderEvent{false}});
+		if (this->_net->phase() == Netplay::Phase::Running && game->game && !game->game->finished) {
+			TickInput tick;
+
+			tick.actions.push_back(UI::SurrenderEvent{false});
+			this->_net->send(tick);
+		}
 		this->_net->quit(tick);
 	}
 	this->_net->onAbort = nullptr;
@@ -123,6 +134,8 @@ void NetworkInGame::_saveReplay(const std::filesystem::path &dir)
 		for (size_t i = 0; i < players.size() - 1; i++)
 			crcs.push_back(this->_factionCrcs.at(this->_startParams.players[i].faction));
 		actions = this->_rollback->confirmedLog();
+		std::vector<std::vector<ReplayInput>> inputs = this->_rollback->confirmedInputs();
+		std::vector<uint32_t> timestamps = this->_rollback->confirmedTimestamps();
 
 		auto tick = static_cast<uint32_t>(this->_rollback->simulatedTick());
 
@@ -134,7 +147,9 @@ void NetworkInGame::_saveReplay(const std::filesystem::path &dir)
 			this->_mapCrc,
 			crcs,
 			tick,
-			std::move(actions)
+			std::move(actions),
+			std::move(inputs),
+			std::move(timestamps)
 		);
 		std::string stamp = replayTimestamp();
 		std::filesystem::path file = dir / ("netplay-" + stamp + ".replay");
@@ -244,8 +259,14 @@ void NetworkInGame::_startRollback()
 		this->_delays.push_back(std::make_unique<Netplay::DelayInput>(std::move(source), delay));
 		inputs.push_back(this->_delays.back().get());
 	}
+	this->_waitPanel->setVisible(false);
+	game->game->setInputLocked(false);
+	game->game->startInputMatch();
 	this->_sim = std::make_unique<Netplay::GameManagerSimulation>(*game->game, count);
 	this->_rollback = std::make_unique<Netplay::RollbackMachine>(*this->_sim, *this->_net, inputs, this->_net->localIndex(), delay, tickUs);
+	this->_rollback->now = [] {
+		return game->game->inputTime();
+	};
 	this->_feedId = game->lobby->startedGameId();
 	if (this->_feedId != 0) {
 		Netplay::SpectatorFeed &feed = game->lobby->spectatorFeed();
@@ -260,7 +281,6 @@ void NetworkInGame::_startRollback()
 		if (this->_net->desynced() && tick % Netplay::CHECKSUM_INTERVAL == 0)
 			this->_queueDesyncSave(static_cast<uint32_t>(tick));
 	};
-	this->_waitLabel->setVisible(false);
 	game->logger.info(
 		"Match running, input delay " + std::to_string(delay) + " ticks, speed " +
 		std::to_string(speed) + " (" + std::to_string(tickUs) + " us/tick)"
@@ -328,9 +348,43 @@ void NetworkInGame::update()
 	game->screen->setMouseCursorGrabbed(!game->paused);
 }
 
+bool NetworkInGame::_waiting() const
+{
+	return this->_waitPanel && this->_waitPanel->isVisible();
+}
+
+void NetworkInGame::consumeEvent(const sf::Event &event)
+{
+	if (this->_waiting())
+		return;
+	InGame::consumeEvent(event);
+}
+
 void NetworkInGame::renderAbove() const
 {
-	InGame::renderAbove();
+	if (this->_waiting()) {
+		game->screen->setMouseCursorVisible(true);
+		// The gray panel already covers the game. Skip the faction cursor and placement ghost.
+		if (!this->_tickTimes.empty()) {
+			char details[96];
+			auto old = game->screen->getView();
+			Vector2u size = game->screen->getSize();
+			sf::View view{sf::FloatRect{{0, 0}, size.to<float>()}};
+			float avg = 0;
+			float w = 0;
+
+			for (auto tick : this->_tickTimes) {
+				avg += tick;
+				w = std::max(w, tick);
+			}
+			avg /= this->_tickTimes.size();
+			snprintf(details, sizeof(details), "%.zuTPS (l%.2fms a%.2fms w%.2fms)", this->_tickTimestamp.size(), 1000 * this->_tickTimes.back(), 1000 * avg, 1000 * w);
+			game->screen->setView(view);
+			game->screen->displayElement(sf::String(details), {0, size.y - 35.f}, size.x, Screen::ALIGN_LEFT);
+			game->screen->setView(old);
+		}
+	} else
+		InGame::renderAbove();
 
 	char buffer[160];
 	auto old = game->screen->getView();

@@ -411,6 +411,61 @@ The action identifier determines how the remaining data must be interpreted.
 | 200 | `ScreenSizeChanged` | The player's screen resolution changed. |
 | 201 | `SettingsChanged` | The player modified their settings. |
 | 202 | `UIChanged` | The player changed the currently displayed interface. |
+| 203 | `KeyPressedEvent` | A keyboard key was pressed. |
+| 204 | `KeyReleasedEvent` | A keyboard key was released. |
+| 205 | `MouseButtonPressedEvent` | A mouse button was pressed. |
+| 206 | `MouseButtonReleasedEvent` | A mouse button was released. |
+| 207 | `MouseWheelScrolledEvent` | The mouse wheel was scrolled. |
+| 208 | `ControllerButtonPressedEvent` | A controller button was pressed. |
+| 209 | `ControllerButtonReleasedEvent` | A controller button was released. |
+| 210 | `ControllerAxisMovedEvent` | A controller axis moved. |
+
+### 5.6. Raw Input Actions
+
+These actions are recorded only when the `extraInputEvents` setting is enabled. They do not affect the simulation. Every payload starts with `Uint32 time`: milliseconds since the match started, on the clock of the player who produced the event, taken when the event was delivered.
+
+A tick stores at most 255 actions. Extra raw events stay queued and are written on the following ticks, keeping their original `time` and their order.
+
+#### KeyPressedEvent / KeyReleasedEvent
+
+| Type | Description |
+| --- | --- |
+| `Uint32` | Time in milliseconds |
+| `Uint8` | Key, mapped to `sf::Keyboard::Key` |
+
+#### MouseButtonPressedEvent / MouseButtonReleasedEvent
+
+| Type | Description |
+| --- | --- |
+| `Uint32` | Time in milliseconds |
+| `Uint8` | Button, mapped to `sf::Mouse::Button` |
+| `Vector2fp16` | Mouse position, relative to the screen |
+
+#### MouseWheelScrolledEvent
+
+| Type | Description |
+| --- | --- |
+| `Uint32` | Time in milliseconds |
+| `Uint8` | Wheel, mapped to `sf::Mouse::Wheel` |
+| `Float32` | Scroll delta |
+| `Vector2fp16` | Mouse position, relative to the screen |
+
+#### ControllerButtonPressedEvent / ControllerButtonReleasedEvent
+
+| Type | Description |
+| --- | --- |
+| `Uint32` | Time in milliseconds |
+| `Uint8` | Joystick index |
+| `Uint8` | Button index |
+
+#### ControllerAxisMovedEvent
+
+| Type | Description |
+| --- | --- |
+| `Uint32` | Time in milliseconds |
+| `Uint8` | Joystick index |
+| `Uint8` | Axis, mapped to `sf::Joystick::Axis` |
+| `Float32` | Axis position |
 
 ---
 
@@ -438,6 +493,7 @@ Contains the frame data for all players.
 
 | Type | Description |
 | --- | --- |
+| `Uint32` | Milliseconds since the match started, on the recording machine's clock |
 | `[p_cnt] PlayerFrame` | One `PlayerFrame` for each player |
 
 The number of player frames is determined by `p_cnt`, which is defined in the replay header.
@@ -461,7 +517,7 @@ The replay file begins with metadata describing the replay, followed by the play
 | Type | Description |
 | --- | --- |
 | `Uint32` | Magic number (`0x7D4E82AF`) |
-| `Uint8` | Replay format version (`0x01`) |
+| `Uint8` | Replay format version (`0x02`) |
 | `Uint32` | Random seed used by the game |
 | `String` | Map identifier or name |
 | `Uint32` | CRC32 checksum of the map |
@@ -523,7 +579,7 @@ text
 Replay
 │
 ├── Magic (0x7D4E82AF)
-├── Format Version (1)
+├── Format Version (2)
 ├── Random Seed
 ├── Map
 ├── Map CRC32
@@ -538,6 +594,7 @@ Replay
 └── Frames
     └── [f_cnt] FrameData
         │
+        ├── Timestamp
         └── [p_cnt] PlayerFrame
             │
             ├── [Optional] PlayerInput
@@ -572,4 +629,6 @@ The following rules should be observed when implementing a replay reader or writ
 11. **Normalized coordinates:** `Vector2fp16` values are decoded by dividing their unsigned integer representation by `65535.f`.
 12. **Checksums:** Map and faction CRC32 values use the specified CRC32 implementation.
 13. **Reserved bits:** Reserved bits should not be interpreted as meaningful data by readers of the current format.
-14. **Version compatibility:** The replay format version should be checked before parsing the file, as future versions may introduce changes to the binary layout.
+14. **Version compatibility:** The replay format version should be checked before parsing the file, as future versions may introduce changes to the binary layout. Version 2 adds a timestamp at the start of every frame. Readers still accept version 1, and estimate each timestamp as `frame * 20 / speed` milliseconds.
+15. **Inactive players:** In a single-player debug game, a player who is not selected keeps the last known mouse and camera. Their keys are recorded as released. A player who was never selected has no camera fields.
+16. **Raw input overflow:** Actions 203 to 210 are never merged. If a tick already holds 255 actions, the remaining events are written on later ticks with their original timestamps.

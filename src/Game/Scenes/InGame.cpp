@@ -184,12 +184,14 @@ void InGame::saveReplay(const std::filesystem::path &dir)
 
 		std::vector<uint32_t> crcs;
 		std::vector<std::vector<RecordedAction>> actions;
+		std::vector<std::vector<ReplayInput>> inputs;
 		auto &players = game->game->getPlayers();
 
 		assert_exp(players.size() - 1 == this->_startParams.players.size());
 		for (size_t i = 0; i < players.size() - 1; i++) {
 			crcs.push_back(this->_factionCrcs.at(this->_startParams.players[i].faction));
 			actions.push_back(players[i].getCombinedUI().getRecordedActions());
+			inputs.push_back(players[i].getCombinedUI().getRecordedInputs());
 		}
 
 		// getTick() is the step in progress when an exception left update(). Playback enters
@@ -205,7 +207,9 @@ void InGame::saveReplay(const std::filesystem::path &dir)
 			this->_mapCrc,
 			crcs,
 			tick,
-			std::move(actions)
+			std::move(actions),
+			std::move(inputs),
+			this->_frameTimes
 		);
 		std::string stamp = replayTimestamp();
 		std::filesystem::path file = dir / (stamp + ".replay");
@@ -418,6 +422,10 @@ void InGame::_writeState()
 void InGame::update()
 {
 	this->_publishCrashAnchor();
+	if (!this->_inputMatchStarted) {
+		game->game->startInputMatch();
+		this->_inputMatchStarted = true;
+	}
 	if (game->game->takeStateSaveRequest())
 		this->_writeState();
 	if (this->_crashAnchorPublished)
@@ -442,6 +450,7 @@ void InGame::update()
 		while (this->_tickTimestamp.back() - this->_tickTimestamp.front() > 1)
 			this->_tickTimestamp.pop_front();
 		if (game->game->getTick() != tick) {
+			this->_frameTimes.push_back(game->game->inputTime());
 			this->_captureCrashState();
 			this->_crashStateDirty = false;
 			captured = true;

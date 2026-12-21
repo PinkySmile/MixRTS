@@ -20,6 +20,11 @@ namespace Netplay
 		//! Consumes one tick. hasInputs() is true.
 		virtual void update() = 0;
 		[[nodiscard]] virtual std::vector<ReplayAction> getActions() const = 0;
+		//! Mouse, keys and camera sampled with the actions of the current tick.
+		[[nodiscard]] virtual ReplayInput getInput() const
+		{
+			return {};
+		}
 		//! Pulls anything already available so a later update() does not read the live UI again.
 		virtual void topUp()
 		{

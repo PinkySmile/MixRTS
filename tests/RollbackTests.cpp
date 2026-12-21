@@ -81,11 +81,11 @@ namespace {
 		std::vector<std::pair<uint32_t, uint64_t>> checksums;
 		std::vector<std::tuple<size_t, int64_t, uint32_t>> syncs;
 
-		void send(const std::vector<ReplayAction> &) override
+		void send(const TickInput &) override
 		{
 		}
 
-		std::list<std::vector<ReplayAction>> receive(size_t) override
+		std::list<TickInput> receive(size_t) override
 		{
 			return {};
 		}
@@ -266,6 +266,18 @@ TEST(RollbackMachineTest, OnTimeInputsDoNotRollBack)
 	EXPECT_EQ(match.sim.loads, 0);
 	EXPECT_EQ(match.sim.tick(), 30u);
 	EXPECT_EQ(match.sim.state, reference.state);
+}
+
+TEST(RollbackMachineTest, RemoteRawKeyDoesNotRollBack)
+{
+	Match match;
+
+	for (int i = 0; i < 8; i++)
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	for (uint32_t tick = 1; tick <= 8; tick++)
+		match.remote.queued.push_back({KeyPressedEvent{tick * 20, 0}});
+	ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.loads, 0);
 }
 
 TEST(RollbackMachineTest, LateInputRollsBackOnce)

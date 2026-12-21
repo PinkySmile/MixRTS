@@ -26,6 +26,7 @@ private:
 	std::vector<Netplay::RemoteInput *> _remotes;
 	Netplay::LocalInput *_local = nullptr;
 	tgui::Label::Ptr _waitLabel;
+	tgui::Panel::Ptr _waitPanel;
 	bool _netEnded = false;
 	bool _netReadySent = false;
 	uint32_t _feedId = 0;
@@ -48,7 +49,9 @@ public:
 	);
 	~NetworkInGame() override;
 	void update() override;
+	void consumeEvent(const sf::Event &event) override;
 	void renderAbove() const override;
+	[[nodiscard]] bool _waiting() const;
 };
 
 

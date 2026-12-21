@@ -52,6 +52,8 @@ public:
 	HSLColor playerColor;
 	std::string playerName;
 	LoadingStrategy loading;
+	//! When true, replays also store timestamped raw keyboard, mouse and controller events.
+	bool extraInputEvents = false;
 
 	Settings(const std::filesystem::path &path, std::random_device &rng);
 	~Settings();

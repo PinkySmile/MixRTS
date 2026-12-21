@@ -16,6 +16,9 @@ public:
 	void setActions(std::vector<ReplayAction> actions);
 	std::optional<UI::Event> pollEvent() override;
 
+protected:
+	void _captureInput() override;
+
 private:
 	std::vector<ReplayAction> _actions;
 	size_t _index = 0;

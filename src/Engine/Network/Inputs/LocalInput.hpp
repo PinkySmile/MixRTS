@@ -20,11 +20,12 @@ namespace Netplay
 		bool hasInputs() override;
 		void update() override;
 		[[nodiscard]] std::vector<ReplayAction> getActions() const override;
+		[[nodiscard]] ReplayInput getInput() const override;
 
 	private:
 		CombinedUI &_ui;
 		IGameConnection &_connection;
-		std::vector<ReplayAction> _current;
+		TickInput _current;
 	};
 }
 

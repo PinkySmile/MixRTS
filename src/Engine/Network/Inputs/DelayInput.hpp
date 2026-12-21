@@ -23,6 +23,7 @@ namespace Netplay
 		bool hasInputs() override;
 		void update() override;
 		[[nodiscard]] std::vector<ReplayAction> getActions() const override;
+		[[nodiscard]] ReplayInput getInput() const override;
 		[[nodiscard]] uint32_t getDelay() const;
 		[[nodiscard]] size_t getBufferSize() const;
 
@@ -31,8 +32,8 @@ namespace Netplay
 
 		std::unique_ptr<ITickInput> _inner;
 		uint32_t _delay;
-		std::deque<std::vector<ReplayAction>> _buffer;
-		std::vector<ReplayAction> _current;
+		std::deque<TickInput> _buffer;
+		TickInput _current;
 	};
 }
 

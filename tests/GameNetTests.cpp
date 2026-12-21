@@ -142,14 +142,17 @@ TEST_F(GameNetTest, HandshakeAgreesOnDelayAndAcksInputs)
 		EXPECT_EQ(index, 1u);
 		gotInput = true;
 	};
-	aliceGame.send({UI::SurrenderEvent{false}});
+	TickInput sent;
+
+	sent.actions.push_back(UI::SurrenderEvent{false});
+	aliceGame.send(sent);
 	ASSERT_TRUE(pump(server, clients, nets, [&] { return gotInput; }));
 	received = [&]() -> std::optional<std::vector<ReplayAction>> {
 		auto actions = bobGame.receive(0);
 
 		if (actions.empty())
 			return {};
-		return actions.front();
+		return actions.front().actions;
 	}();
 	ASSERT_TRUE(received.has_value());
 	ASSERT_EQ(received->size(), 1u);
@@ -228,7 +231,10 @@ TEST_F(GameNetTest, LossyPipeStillAgreesAndDeliversQuit)
 	bool gotInput = false;
 
 	bobGame.onInputReceived = [&](size_t, uint32_t) { gotInput = true; };
-	aliceGame.send({UI::SurrenderEvent{false}});
+	TickInput sent;
+
+	sent.actions.push_back(UI::SurrenderEvent{false});
+	aliceGame.send(sent);
 	ASSERT_TRUE(pump(server, clients, nets, [&] { return gotInput; }, std::chrono::seconds(8)));
 
 	aliceGame.quit(4);
@@ -266,12 +272,12 @@ TEST_F(GameNetTest, PeerLeftSurrendersAndDoesNotAbort)
 	bobGame.peerLeft(1);
 	EXPECT_FALSE(bobGame.aborted());
 
-	std::list<std::vector<ReplayAction>> actions = bobGame.receive(0);
+	std::list<TickInput> actions = bobGame.receive(0);
 
 	ASSERT_EQ(actions.size(), 1u);
-	ASSERT_EQ(actions.front().size(), 1u);
-	ASSERT_TRUE(std::holds_alternative<UI::SurrenderEvent>(actions.front().front()));
-	EXPECT_FALSE(std::get<UI::SurrenderEvent>(actions.front().front()).left);
+	ASSERT_EQ(actions.front().actions.size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<UI::SurrenderEvent>(actions.front().actions.front()));
+	EXPECT_FALSE(std::get<UI::SurrenderEvent>(actions.front().actions.front()).left);
 	EXPECT_TRUE(bobGame.receive(0).empty());
 }
 

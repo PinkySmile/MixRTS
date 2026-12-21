@@ -17,6 +17,7 @@ CombinedUI::CombinedUI(
 	size_t
 ) :
 	_manager(manager),
+	_owner(owner),
 	_currentUi(owner->state.factionIndex)
 {
 	assert_exp(this->_currentUi < factions.size());
@@ -93,10 +94,40 @@ void CombinedUI::_captureEnvironment()
 	}
 }
 
+void CombinedUI::_captureInput()
+{
+	auto tick = static_cast<uint32_t>(this->_manager->getTick());
+
+	// A shake freeze advances the tick without updating players. Repeat the last sample.
+	while (this->_inputs.size() + 1 < tick)
+		this->_inputs.push_back(this->_lastInput);
+
+	if (this->_owner->isEnabled()) {
+		size_t room = 255;
+
+		// Leave room for the actions already recorded on this tick.
+		for (const RecordedAction &recorded : this->_recorded)
+			if (recorded.frame == tick && room > 0)
+				room--;
+
+		TickInput sample = this->_manager->sampleInput(room);
+
+		this->_lastInput = sample.input;
+		this->_haveInput = true;
+		for (const ReplayAction &action : sample.actions)
+			this->_record(action);
+	} else if (this->_haveInput) {
+		// The debug menu is looking at someone else. Keep the last mouse and camera, and drop the keys.
+		this->_lastInput.keys.reset();
+	}
+	this->_inputs.push_back(this->_lastInput);
+}
+
 void CombinedUI::update()
 {
 	this->_updateUis();
 	this->_captureEnvironment();
+	this->_captureInput();
 }
 
 void CombinedUI::updateRender()
@@ -220,6 +251,11 @@ std::optional<UI::Event> CombinedUI::pollEvent()
 const std::vector<RecordedAction> &CombinedUI::getRecordedActions() const
 {
 	return this->_recorded;
+}
+
+const std::vector<ReplayInput> &CombinedUI::getRecordedInputs() const
+{
+	return this->_inputs;
 }
 
 CrashJournal &CombinedUI::getCrashJournal()

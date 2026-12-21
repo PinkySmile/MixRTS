@@ -21,6 +21,9 @@ protected:
 	GameStartParams _startParams;
 	std::deque<float> _tickTimes;
 	std::deque<float> _tickTimestamp;
+	//! Milliseconds since the match started, one entry per completed tick.
+	std::vector<uint32_t> _frameTimes;
+	bool _inputMatchStarted = false;
 	std::unordered_map<std::string, uint32_t> _factionCrcs;
 	uint32_t _mapCrc = 0;
 	//! Set from the constructor. The destructor reads this directly so a subclass that throws still opts out.

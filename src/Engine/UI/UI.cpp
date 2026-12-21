@@ -707,21 +707,36 @@ void UI::_openEndGameDialog(const std::filesystem::path &path)
 	panel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
 
 	auto cont = panel->get<tgui::Button>("Continue");
+	auto spec = panel->get<tgui::Button>("spectator");
 	auto title = panel->get<tgui::Button>("Title");
 
-	cont->onMousePress([this] {
-		this->_soundButton.play();
-	});
-	title->onMousePress([this] {
-		this->_soundButton.play();
-	});
-	cont->onClick([this, panel = std::weak_ptr(panel)] {
-		this->_panel->remove(panel.lock());
-	});
-	title->onClick([this, panel = std::weak_ptr(panel)] {
-		this->_panel->remove(panel.lock());
-		this->_eventQueue.emplace_front(SurrenderEvent{true});
-	});
+	if (cont) {
+		cont->onMousePress([this] {
+			this->_soundButton.play();
+		});
+		cont->onClick([this, panel = std::weak_ptr(panel)] {
+			this->_panel->remove(panel.lock());
+		});
+	}
+	if (spec) {
+		spec->onMousePress([this] {
+			this->_soundButton.play();
+		});
+		spec->onClick([this, panel = std::weak_ptr(panel)] {
+			this->_panel->remove(panel.lock());
+			// TODO: Convert this player to a spectator instead
+			// this->_eventQueue.emplace_front(SurrenderEvent{true});
+		});
+	}
+	if (title) {
+		title->onMousePress([this] {
+			this->_soundButton.play();
+		});
+		title->onClick([this, panel = std::weak_ptr(panel)] {
+			this->_panel->remove(panel.lock());
+			this->_eventQueue.emplace_front(SurrenderEvent{true});
+		});
+	}
 	this->_panel->add(panel);
 }
 

@@ -60,6 +60,12 @@ namespace Netplay
 		UpdateStatus syncTestUpdate();
 		[[nodiscard]] uint64_t simulatedTick() const;
 		[[nodiscard]] std::vector<std::vector<RecordedAction>> confirmedLog() const;
+		//! Parallel to confirmedLog(). One input per confirmed tick, per player.
+		[[nodiscard]] std::vector<std::vector<ReplayInput>> confirmedInputs() const;
+		//! Milliseconds since the match started, one per confirmed tick.
+		[[nodiscard]] std::vector<uint32_t> confirmedTimestamps() const;
+		//! Match clock used for frame timestamps. When unset, the machine uses its own clock.
+		std::function<uint32_t ()> now;
 		//! State after the last tick confirmed for every player. Null when nothing has been confirmed.
 		//! The tick on the snapshot is that confirmed tick. The bytes are the next entry's before-step
 		//! snapshot when one is buffered, which depends only on confirmed ticks.
@@ -79,6 +85,7 @@ namespace Netplay
 	private:
 		struct InputData {
 			bool predicted = false;
+			ReplayInput input;
 			std::vector<ReplayAction> actions;
 		};
 
@@ -88,6 +95,7 @@ namespace Netplay
 			GameManager::GameStateSnapshot state;
 			uint64_t checksum = 0;
 			uint64_t tick = 0;
+			uint32_t timestampMs = 0;
 			bool logged = false;
 		};
 
@@ -111,6 +119,7 @@ namespace Netplay
 		void _push(std::deque<int64_t> &samples, int64_t value);
 		[[nodiscard]] static int64_t _average(const std::deque<int64_t> &samples);
 		[[nodiscard]] static bool _same(const std::vector<ReplayAction> &left, const std::vector<ReplayAction> &right);
+		[[nodiscard]] uint32_t _now() const;
 		[[nodiscard]] const PeerClock *_trackedPeer() const;
 
 		IRollbackSimulation &_sim;
@@ -123,6 +132,10 @@ namespace Netplay
 		std::list<RollbackData> _savedData;
 		std::map<size_t, PeerClock> _clocks;
 		std::vector<std::vector<RecordedAction>> _log;
+		std::vector<std::vector<ReplayInput>> _inputLog;
+		std::vector<ReplayInput> _lastInput;
+		std::vector<uint32_t> _timestamps;
+		sf::Clock _clock;
 		//! After-step snapshot of the most recently applied tick. Replaced on every step.
 		std::optional<GameManager::GameStateSnapshot> _lastApplied;
 		//! After-step snapshot of the last tick confirmed for every player.
