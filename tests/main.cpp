@@ -8,6 +8,7 @@
 #include <optional>
 #include <sstream>
 #include <gtest/gtest.h>
+#include "Data/DetMath.hpp"
 #include "GameFixture.hpp"
 #include "Resources/Game.hpp"
 
@@ -146,6 +147,7 @@ int main(int argc, char **argv)
 	}
 
 	GameFixture::configure(mode, video, size);
+	Math::init();
 
 	int result = RUN_ALL_TESTS();
 

@@ -15,6 +15,8 @@
 #include "Network/Game/Connection.hpp"
 #include "Network/Lobby/ClientConnection.hpp"
 #include "Network/Lobby/ServerConnection.hpp"
+#include "Network/Transport/ITransport.hpp"
+#include "Network/Transport/MatchTransport.hpp"
 #include "UI/UI.hpp"
 
 namespace {
@@ -271,6 +273,105 @@ TEST_F(GameNetTest, PeerLeftSurrendersAndDoesNotAbort)
 	ASSERT_TRUE(std::holds_alternative<UI::SurrenderEvent>(actions.front().front()));
 	EXPECT_FALSE(std::get<UI::SurrenderEvent>(actions.front().front()).left);
 	EXPECT_TRUE(bobGame.receive(0).empty());
+}
+
+namespace {
+	class ReliablePipe : public ITransport {
+	public:
+		ReliablePipe *other = nullptr;
+		std::deque<std::vector<char>> inbox;
+
+		size_t send(const void *packet, size_t size) override
+		{
+			if (!this->other)
+				return 0;
+			this->other->inbox.emplace_back(static_cast<const char *>(packet), static_cast<const char *>(packet) + size);
+			return size;
+		}
+
+		size_t receive(void *packet, size_t size) override
+		{
+			if (this->inbox.empty())
+				return 0;
+
+			const std::vector<char> &front = this->inbox.front();
+
+			if (front.size() > size)
+				return 0;
+			std::memcpy(packet, front.data(), front.size());
+
+			size_t received = front.size();
+
+			this->inbox.pop_front();
+			return received;
+		}
+	};
+}
+
+TEST_F(GameNetTest, RematchIgnoresPacketsLeftFromThePreviousMatch)
+{
+	auto aliceToBob = std::make_shared<ReliablePipe>();
+	auto bobToAlice = std::make_shared<ReliablePipe>();
+
+	aliceToBob->other = bobToAlice.get();
+	bobToAlice->other = aliceToBob.get();
+
+	auto aliceMatch1 = std::make_shared<Netplay::MatchTransport>(aliceToBob, 1);
+	auto bobMatch1 = std::make_shared<Netplay::MatchTransport>(bobToAlice, 1);
+	Netplay::Connection aliceGame({Netplay::PeerEndpoint{2, 1, aliceMatch1}}, 0, 1.f);
+	Netplay::Connection bobGame({Netplay::PeerEndpoint{1, 0, bobMatch1}}, 1, 1.f);
+	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame};
+	::Lobby::ServerConnection server;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	aliceGame.notifyLoaded();
+	bobGame.notifyLoaded();
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.phase() == Netplay::Phase::Running && bobGame.phase() == Netplay::Phase::Running;
+	}, std::chrono::seconds(8)));
+
+	aliceGame.quit(4);
+	aliceGame.update();
+	ASSERT_FALSE(bobToAlice->inbox.empty());
+
+	auto aliceMatch2 = std::make_shared<Netplay::MatchTransport>(aliceToBob, 2);
+	auto bobMatch2 = std::make_shared<Netplay::MatchTransport>(bobToAlice, 2);
+	Netplay::Connection aliceRematch({Netplay::PeerEndpoint{2, 1, aliceMatch2}}, 0, 1.f);
+	Netplay::Connection bobRematch({Netplay::PeerEndpoint{1, 0, bobMatch2}}, 1, 1.f);
+	std::vector<Netplay::Connection *> rematch{&aliceRematch, &bobRematch};
+
+	aliceRematch.notifyLoaded();
+	bobRematch.notifyLoaded();
+	ASSERT_TRUE(pump(server, clients, rematch, [&] {
+		return aliceRematch.phase() == Netplay::Phase::Running && bobRematch.phase() == Netplay::Phase::Running;
+	}, std::chrono::seconds(8)));
+	EXPECT_FALSE(aliceRematch.aborted());
+	EXPECT_FALSE(bobRematch.aborted());
+}
+
+TEST_F(GameNetTest, AbortBeforeRunningNotifiesTheOtherPeer)
+{
+	auto aliceToBob = std::make_shared<ReliablePipe>();
+	auto bobToAlice = std::make_shared<ReliablePipe>();
+
+	aliceToBob->other = bobToAlice.get();
+	bobToAlice->other = aliceToBob.get();
+
+	Netplay::Connection aliceGame({Netplay::PeerEndpoint{2, 1, aliceToBob}}, 0, 1.f);
+	Netplay::Connection bobGame({Netplay::PeerEndpoint{1, 0, bobToAlice}}, 1, 1.f);
+	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame};
+	::Lobby::ServerConnection server;
+	std::vector<::Lobby::ClientConnection *> clients;
+	char bad = 0;
+
+	aliceGame.notifyLoaded();
+	bobGame.notifyLoaded();
+	aliceToBob->send(&bad, 1);
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.aborted() && bobGame.aborted();
+	}, std::chrono::seconds(8)));
+	EXPECT_NE(aliceGame.phase(), Netplay::Phase::Running);
+	EXPECT_NE(bobGame.phase(), Netplay::Phase::Running);
 }
 
 TEST_F(GameNetTest, DesyncNotifiesEveryPeerAndRestoresWhenChecksumsMatch)

@@ -27,6 +27,7 @@
 #include "Network/Game/Connection.hpp"
 #include "Network/Lobby/ClientConnection.hpp"
 #include "Network/Lobby/ServerConnection.hpp"
+#include "Network/Transport/MatchTransport.hpp"
 
 #define DEFAULT_MAP "d2k:maps/0PLAY0"
 
@@ -80,7 +81,11 @@ static void startNetworkMatch(Lobby::ClientConnection &conn, const GameStartPara
 		if (order[i] == conn.myId())
 			local = i;
 		else
-			peers.push_back(Netplay::PeerEndpoint{order[i], i, conn.openPeerLink(order[i])});
+			peers.push_back(Netplay::PeerEndpoint{
+				order[i],
+				i,
+				std::make_shared<Netplay::MatchTransport>(conn.openPeerLink(order[i]), conn.startedGameId())
+			});
 	}
 
 	auto net = std::make_shared<Netplay::Connection>(std::move(peers), local, params.settings.speed);

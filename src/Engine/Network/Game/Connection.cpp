@@ -224,6 +224,8 @@ namespace Netplay
 			return;
 		this->_aborted = true;
 		game->logger.error("Match aborted: " + reason);
+		for (Peer &peer : this->_peers)
+			this->_send<ProtoCommon::PacketQuit>(peer);
 		if (this->onAbort)
 			this->onAbort(reason);
 	}

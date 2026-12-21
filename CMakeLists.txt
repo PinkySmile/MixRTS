@@ -277,6 +277,8 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Network/Transport/UdpHub.hpp
 	src/Engine/Network/Transport/PeerLink.cpp
 	src/Engine/Network/Transport/PeerLink.hpp
+	src/Engine/Network/Transport/MatchTransport.cpp
+	src/Engine/Network/Transport/MatchTransport.hpp
 	src/Engine/Network/Game/Packet.cpp
 	src/Engine/Network/Game/Packet.hpp
 	src/Engine/Network/Game/Connection.cpp

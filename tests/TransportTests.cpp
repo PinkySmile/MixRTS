@@ -4,10 +4,14 @@
 
 #include <chrono>
 #include <cstring>
+#include <deque>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 #include <gtest/gtest.h>
+#include "Network/Transport/ITransport.hpp"
+#include "Network/Transport/MatchTransport.hpp"
 #include "Network/Transport/PeerLink.hpp"
 #include "Network/Transport/UdpFrame.hpp"
 
@@ -16,6 +20,34 @@ namespace {
 	{
 		return {text, text + std::strlen(text)};
 	}
+
+	class QueuePipe : public ITransport {
+	public:
+		std::deque<std::vector<char>> inbox;
+
+		size_t send(const void *packet, size_t size) override
+		{
+			this->inbox.emplace_back(static_cast<const char *>(packet), static_cast<const char *>(packet) + size);
+			return size;
+		}
+
+		size_t receive(void *packet, size_t size) override
+		{
+			if (this->inbox.empty())
+				return 0;
+
+			const std::vector<char> &front = this->inbox.front();
+
+			if (front.size() > size)
+				return 0;
+			std::memcpy(packet, front.data(), front.size());
+
+			size_t received = front.size();
+
+			this->inbox.pop_front();
+			return received;
+		}
+	};
 }
 
 TEST(Transport, FragmentsRoundTripAndDropsIncomplete)
@@ -109,4 +141,28 @@ TEST(Transport, LowerPathWinsAtTheThreshold)
 {
 	EXPECT_TRUE(Netplay::lowerPathWins(40.f, 36.f));
 	EXPECT_FALSE(Netplay::lowerPathWins(40.f, 37.f));
+}
+
+TEST(Transport, MatchTransportKeepsCurrentMatchAndDropsOthers)
+{
+	auto pipe = std::make_shared<QueuePipe>();
+	Netplay::MatchTransport current(pipe, 2);
+	Netplay::MatchTransport previous(pipe, 1);
+	const char payload[] = "ready";
+	size_t payloadSize = std::strlen(payload);
+	char buffer[32];
+
+	ASSERT_EQ(current.send(payload, payloadSize), payloadSize);
+	size_t got = current.receive(buffer, sizeof(buffer));
+
+	ASSERT_EQ(got, payloadSize);
+	EXPECT_EQ(std::string(buffer, got), "ready");
+
+	ASSERT_EQ(previous.send(payload, payloadSize), payloadSize);
+	pipe->inbox.emplace_back(3, 'x');
+	ASSERT_EQ(current.send(payload, payloadSize), payloadSize);
+	got = current.receive(buffer, sizeof(buffer));
+	ASSERT_EQ(got, payloadSize);
+	EXPECT_EQ(std::string(buffer, got), "ready");
+	EXPECT_EQ(current.receive(buffer, sizeof(buffer)), 0u);
 }
