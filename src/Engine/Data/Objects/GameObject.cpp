@@ -34,6 +34,7 @@
 #define harvestDelaying _gpTimerU[2]
 #define dumpTimer _gpTimerU[3]
 #define blockTimer _gpTimerU[3]
+#define arrivedToLocation _gpTimerU[4]
 #define harvestArrived _gpTimerU[5]
 #define dropTimer _gpTimerU[12]
 #define dropLast _gpTimerU[13]
@@ -2307,6 +2308,9 @@ bool GameObject::_updateOrder(DumpOrder &order)
 			this->_dumpStop = false;
 			if (!this->_lots.empty()) {
 				order.target = this->_getClosestResourceDump();
+				this->_gpTimerU.fill(0);
+				this->_gpTimerI.fill(0);
+				this->_gpTimerF.fill(0);
 				return order.target != nullptr;
 			} else {
 				this->_harvestClosestResource();
@@ -2355,6 +2359,9 @@ bool GameObject::_updateOrder(DumpOrder &order)
 		return true;
 	if (order.target == nullptr || order.target->isDead()) {
 		order.target = this->_getClosestResourceDump();
+		this->_gpTimerU.fill(0);
+		this->_gpTimerI.fill(0);
+		this->_gpTimerF.fill(0);
 		return order.target != nullptr;
 	}
 	if (this->_lots.empty()) {
@@ -2364,7 +2371,7 @@ bool GameObject::_updateOrder(DumpOrder &order)
 
 	Vector2i pos = order.target->getPosition() + order.target->getPoint();
 
-	if (this->_position.to<int>() != pos) {
+	if (!this->arrivedToLocation) {
 		if (this->moveTimer) {
 			this->moveTimer--;
 			return false;
@@ -2385,6 +2392,8 @@ bool GameObject::_updateOrder(DumpOrder &order)
 			this->speedReset = false;
 		if (result == MOVE_DEST_BLOCKED)
 			this->moveTimer = 150;
+		if (result == MOVE_DONE)
+			this->arrivedToLocation = true;
 	} else if (!this->_updateOrder(TurnOrder{
 		.angle = static_cast<float>(this->_dump->dir * M_PI / 180.f - M_PI_2)
 	}))
