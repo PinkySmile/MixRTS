@@ -1067,7 +1067,7 @@ void UI::_handleTryPlace()
 	}
 	if (placement[0].empty())
 		return;
-	if (this->_isSelectionTooFar()) {
+	if (this->_isSelectionTooFar() || this->_placementPos.x < 0 || this->_placementPos.y < 0) {
 		this->playEVA(EVA_CANNOT_BUILD, 600, 2, 60, "");
 		return;
 	}
@@ -1089,10 +1089,11 @@ void UI::_handleTryPlace()
 				static_cast<int>(y) + gridPos.y
 			};
 
-			if (full.x < 0 || full.y < 0 || static_cast<size_t>(full.x) >= this->map->gridSize.x || static_cast<size_t>(full.y) >+ this->map->gridSize.y)
-				continue;
 			if (buildingMask.placementRequired) {
 				if (
+					full.x < 0 || full.y < 0 ||
+					static_cast<size_t>(full.x) >= this->map->gridSize.x ||
+					static_cast<size_t>(full.y) >= this->map->gridSize.y ||
 					!this->map->hasAllGridBits(full, GRIDMASK_CAN_BUILD) ||
 					!this->manager->isAreaFree(this->map->topLeftCoordToAbs(full), this->map->tileSize, {}, false, true)
 				) {
@@ -1101,6 +1102,12 @@ void UI::_handleTryPlace()
 				}
 				foundGood = true;
 			} else if (buildingMask.placementConcrete) {
+				if (
+					full.x < 0 || full.y < 0 ||
+					static_cast<size_t>(full.x) >= this->map->gridSize.x ||
+					static_cast<size_t>(full.y) >= this->map->gridSize.y
+				)
+					continue;
 				if (this->map->hasAllGridBits(full, GRIDMASK_CAN_BUILD) && !this->map->hasAllGridBits(full, GRIDMASK_HAS_CONCRETE))
 					foundGood = true;
 			}
@@ -1115,7 +1122,7 @@ void UI::_handleTryPlace()
 	this->_eventQueue.emplace_back(PlaceBuildEvent{
 		this->_placementBuilding->getId(),
 		*this->_placementBuilding->getBuildQueue(),
-		sf::Vector2u(this->_placementPos.x, this->_placementPos.y)
+		this->_placementPos
 	});
 	this->_placementBuilding = nullptr;
 }
@@ -1180,7 +1187,6 @@ void UI::_tileClickedNormal()
 			//       This one is only the player index that were declared at the start but
 			//       a player can control multiple in case their ally leaves.
 			if (s->owner->state.index != this->ownerState->index)
-			continueOutter:
 				continue;
 
 			for (auto &o : this->_objectBuffer)
@@ -1190,7 +1196,7 @@ void UI::_tileClickedNormal()
 					a.target = o->index;
 					a.indices.push_back(s->index);
 					usedUnits.emplace(s->index);
-					goto continueOutter;
+					break;
 				}
 		}
 		for (auto &a : attack | std::ranges::views::values)
