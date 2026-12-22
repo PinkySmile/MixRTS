@@ -74,9 +74,14 @@ namespace Netplay
 			std::vector<ReplayAction> kept;
 
 			kept.reserve(actions.size());
-			for (const ReplayAction &action : actions)
-				if (!isRawInputAction(action))
-					kept.push_back(action);
+			for (const ReplayAction &action : actions) {
+				if (isRawInputAction(action))
+					continue;
+				// A remote resize or scale change is local display state. It must not roll the match back.
+				if (std::holds_alternative<ScreenSizeChanged>(action) || std::holds_alternative<SettingsChanged>(action))
+					continue;
+				kept.push_back(action);
+			}
 			return kept;
 		};
 

@@ -9,6 +9,12 @@ void RollbackCombinedUI::_captureInput()
 {
 }
 
+void RollbackCombinedUI::update()
+{
+	// LocalInput takes the screen size and scale, so they are sent with this tick.
+	this->_updateUis();
+}
+
 void RollbackCombinedUI::setActions(std::vector<ReplayAction> actions)
 {
 	this->_actions = std::move(actions);

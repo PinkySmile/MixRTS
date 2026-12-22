@@ -312,6 +312,8 @@ set(MIXRTS_CORE_SOURCES
 	src/Engine/Data/DetMath.hpp
 	src/Engine/Data/InputTracker.cpp
 	src/Engine/Data/InputTracker.hpp
+	src/Engine/Data/ReplayInputSimulator.cpp
+	src/Engine/Data/ReplayInputSimulator.hpp
 	src/Engine/Data/Effect.cpp
 	src/Engine/Data/Effect.hpp
 	src/Engine/Data/Extra.cpp

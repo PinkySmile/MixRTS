@@ -14,6 +14,7 @@ public:
 	using CombinedUI::CombinedUI;
 
 	void setActions(std::vector<ReplayAction> actions);
+	void update() override;
 	std::optional<UI::Event> pollEvent() override;
 
 protected:

@@ -30,14 +30,20 @@ void CursorAnimation::update()
 void CursorAnimation::render() const
 {
 	sf::View old = game->screen->getView();
-	sf::View v = sf::View{sf::FloatRect{
-		{0, 0},
-		{
-			static_cast<float>(game->screen->getSize().x),
-			static_cast<float>(game->screen->getSize().y)
-		}
-	}};
-	auto pos = game->screen->getMousePosition();
+	sf::View v;
+
+	if (game->game)
+		v = game->game->makeScreenView();
+	else
+		v = sf::View{sf::FloatRect{
+			{0, 0},
+			{
+				static_cast<float>(game->screen->getSize().x),
+				static_cast<float>(game->screen->getSize().y)
+			}
+		}};
+
+	auto pos = game->game ? game->game->getMousePosition() : game->screen->getMousePosition();
 	auto frame = this->_frames[this->_currentAnimation];
 	sf::Sprite cursor{frame.getTexture()};
 	auto &offset = frame.getOffset();

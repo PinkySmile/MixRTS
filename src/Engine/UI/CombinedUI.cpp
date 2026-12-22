@@ -71,8 +71,9 @@ void CombinedUI::_record(const UI::Event &event)
 	}, event));
 }
 
-void CombinedUI::_captureEnvironment()
+std::vector<ReplayAction> CombinedUI::takeEnvironmentChanges()
 {
+	std::vector<ReplayAction> changes;
 	auto size = game->screen->getSize();
 	Vector2u current{size.x, size.y};
 
@@ -80,18 +81,19 @@ void CombinedUI::_captureEnvironment()
 		this->_screenSize = current;
 		this->_uiScale = guiScale;
 		this->_haveEnvironment = true;
-		this->_record(ScreenSizeChanged{current});
-		this->_record(SettingsChanged{guiScale});
-		return;
+		changes.push_back(ScreenSizeChanged{current});
+		changes.push_back(SettingsChanged{guiScale});
+		return changes;
 	}
 	if (current != this->_screenSize) {
 		this->_screenSize = current;
-		this->_record(ScreenSizeChanged{current});
+		changes.push_back(ScreenSizeChanged{current});
 	}
 	if (guiScale != this->_uiScale) {
 		this->_uiScale = guiScale;
-		this->_record(SettingsChanged{guiScale});
+		changes.push_back(SettingsChanged{guiScale});
 	}
+	return changes;
 }
 
 void CombinedUI::_captureInput()
@@ -126,7 +128,8 @@ void CombinedUI::_captureInput()
 void CombinedUI::update()
 {
 	this->_updateUis();
-	this->_captureEnvironment();
+	for (const ReplayAction &action : this->takeEnvironmentChanges())
+		this->_record(action);
 	this->_captureInput();
 }
 

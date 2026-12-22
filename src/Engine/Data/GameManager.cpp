@@ -2,6 +2,7 @@
 // Created by PinkySmile on 07/04/2026.
 //
 
+#include <algorithm>
 #include <atomic>
 #include <set>
 #include <fstream>
@@ -29,16 +30,9 @@
 static constexpr float UI_SIDEBAR_WIDTH = 160;
 static constexpr float UI_TOP_BAR_HEIGHT = 20;
 
-static Vector2f getScreenSize()
-{
-	auto size = game->screen->getSize();
-
-	return {static_cast<float>(size.x), static_cast<float>(size.y)};
-}
-
 static bool isMouseOverUI(const tgui::Container::Ptr &base = nullptr)
 {
-	Vector2i pos = game->screen->getMousePosition();
+	Vector2i pos = game->game ? game->game->getMousePosition() : game->screen->getMousePosition();
 
 	pos.x /= guiScale;
 	pos.y /= guiScale;
@@ -92,6 +86,8 @@ GameManager::GameManager(const std::vector<Faction> &factions, size_t nbPlayers,
 
 GameManager::~GameManager()
 {
+	if (this->_forcedDisplay)
+		guiScale = this->_viewerGuiScale;
 	for (unsigned handle : this->_preloadedSprites)
 		game->textureMgr.remove(handle);
 }
@@ -221,38 +217,44 @@ void GameManager::_checkScroll()
 	if (game->paused || this->_inputLocked)
 		return;
 
-	Vector2u size = game->screen->getSize();
-	auto pos = game->screen->getMousePosition();
+	Vector2u size = this->getScreenSize();
+	auto pos = this->getMousePosition();
 	unsigned cursor = UI::CURSOR_SCROLL_ALL_DIRS;
 	auto old = this->_cameraTranslate;
+	// Replay playback already applied the recorded camera, which includes the player's scrolling.
+	bool moveCamera = !this->_simulated;
 
 	if (pos.y == 0) {
 		cursor = UI::CURSOR_SCROLL_TOP;
-		this->_cameraTranslate.y -= SCROLL_SPEED;
+		if (moveCamera)
+			this->_cameraTranslate.y -= SCROLL_SPEED;
 	} else if (pos.y == static_cast<int>(size.y) - 1) {
 		cursor = UI::CURSOR_SCROLL_BOTTOM;
-		this->_cameraTranslate.y += SCROLL_SPEED;
+		if (moveCamera)
+			this->_cameraTranslate.y += SCROLL_SPEED;
 	}
 	if (pos.x == 0) {
 		cursor += UI::CURSOR_HORZ_LEFT;
-		this->_cameraTranslate.x -= SCROLL_SPEED;
+		if (moveCamera)
+			this->_cameraTranslate.x -= SCROLL_SPEED;
 	} else if (pos.x == static_cast<int>(size.x) - 1) {
 		cursor += UI::CURSOR_HORZ_RIGHT;
-		this->_cameraTranslate.x += SCROLL_SPEED;
+		if (moveCamera)
+			this->_cameraTranslate.x += SCROLL_SPEED;
 	}
 
 	Vector2f visible = this->getVisibleSize();
 
 	// The vertical size also includes the part covered by the top bar, which the camera is allowed to scroll under.
 	visible.y = static_cast<float>(size.y) / this->_cameraZoom;
-	if (this->debugOptions.limitCamera) {
+	if (moveCamera && this->debugOptions.limitCamera) {
 		this->_cameraTranslate.x = std::min<float>(this->_cameraTranslate.x, static_cast<float>(this->_map.grid.gridSize.x) * this->_map.grid.tileSize.x - visible.x);
 		this->_cameraTranslate.y = std::min<float>(this->_cameraTranslate.y, static_cast<float>(this->_map.grid.gridSize.y) * this->_map.grid.tileSize.y - visible.y);
 		this->_cameraTranslate.x = std::max<float>(this->_cameraTranslate.x, 0);
 		this->_cameraTranslate.y = std::max<float>(this->_cameraTranslate.y, -UI_TOP_BAR_HEIGHT * guiScale / this->_cameraZoom);
 	}
 	if (cursor != UI::CURSOR_SCROLL_ALL_DIRS) {
-		if (old == this->_cameraTranslate)
+		if (moveCamera && old == this->_cameraTranslate)
 			cursor += UI::CURSOR_SCROLL_DIFF;
 		for (auto &p : this->_players)
 			p.getCombinedUI().setForcedCursor(static_cast<UI::Cursor>(cursor));
@@ -596,7 +598,7 @@ void GameManager::_forEachRenderObject(F fct)
 
 Vector2f GameManager::_getWorldMouse() const
 {
-	Vector2f pos = Vector2f(game->screen->getMousePosition());
+	Vector2f pos = Vector2f(this->getMousePosition());
 
 	pos.x /= this->_cameraZoom;
 	pos.y /= this->_cameraZoom;
@@ -644,13 +646,16 @@ void GameManager::render()
 	shape.setFillColor(sf::Color::Transparent);
 	shape.setOutlineColor(sf::Color::Black);
 	shape.setOutlineThickness(2);
-	game->screen->setView(sf::View{sf::FloatRect{
+	sf::View world{sf::FloatRect{
 		this->_cameraTranslate + extraTranslate,
 		sf::Vector2f{
 			old.getSize().x / this->_cameraZoom,
 			old.getSize().y / this->_cameraZoom
 		}
-	}});
+	}};
+
+	world.setViewport(old.getViewport());
+	game->screen->setView(world);
 	if (opts.showTerrain) {
 		PROFILE_SCOPE("terrain");
 		game->screen->draw(sprite);
@@ -717,13 +722,7 @@ void GameManager::renderAbove()
 			player.renderAbove();
 	if (this->debugOptions.gridView != 255) {
 		sf::View old = game->screen->getView();
-		sf::View v = sf::View{sf::FloatRect{
-			{0, 0},
-			{
-				static_cast<float>(game->screen->getSize().x),
-				static_cast<float>(game->screen->getSize().y)
-			}
-		}};
+		sf::View v = this->makeScreenView();
 
 		this->_text.setString(this->getGridViewLabel(this->debugOptions.gridView));
 		game->screen->setView(v);
@@ -824,6 +823,12 @@ void GameManager::debugRotateSelected()
 bool GameManager::isDebugPanelOpen() const
 {
 	return this->_debugPanel && this->_debugPanel->isVisible();
+}
+
+void GameManager::raiseDebugPanel()
+{
+	if (this->_debugPanel)
+		this->_debugPanel->raise();
 }
 
 void GameManager::toggleDebugPanel()
@@ -982,6 +987,15 @@ void GameManager::consumeEvent(const Event &event)
 {
 	PROFILE_SCOPE("manager");
 	this->_input.handle(event);
+	if (event.is<sf::Event::FocusLost>()) {
+		game->paused = true;
+		return;
+	}
+	this->_dispatchEvent(event);
+}
+
+void GameManager::_dispatchEvent(const sf::Event &event)
+{
 	if (auto keyPressed = event.getIf<sf::Event::KeyPressed>()) {
 		for (auto &p : this->_players)
 			p.keyPressed(*keyPressed);
@@ -1016,8 +1030,6 @@ void GameManager::consumeEvent(const Event &event)
 			for (auto &p : this->_players)
 				p.onRightMouseReleased(pos);
 		}
-	} else if (event.is<sf::Event::FocusLost>()) {
-		game->paused = true;
 	}
 }
 
@@ -1056,6 +1068,135 @@ uint32_t GameManager::inputTime() const
 void GameManager::setInputLocked(bool locked)
 {
 	this->_inputLocked = locked;
+}
+
+void GameManager::setForcedDisplay(std::optional<ForcedDisplay> display)
+{
+	if (!display) {
+		if (this->_forcedDisplay)
+			guiScale = this->_viewerGuiScale;
+		this->_forcedDisplay.reset();
+		return;
+	}
+	if (!this->_forcedDisplay)
+		this->_viewerGuiScale = guiScale;
+	if (display->size.x == 0)
+		display->size.x = 1;
+	if (display->size.y == 0)
+		display->size.y = 1;
+	if (display->scale <= 0)
+		display->scale = 1;
+	this->_forcedDisplay = display;
+	guiScale = display->scale;
+}
+
+Vector2u GameManager::getScreenSize() const
+{
+	if (this->_forcedDisplay)
+		return this->_forcedDisplay->size;
+	if (game->screen)
+		return game->screen->getSize();
+	return {1, 1};
+}
+
+sf::FloatRect GameManager::getScreenViewport() const
+{
+	if (!this->_forcedDisplay || !game || !game->screen)
+		return {{0, 0}, {1, 1}};
+
+	Vector2u window = game->screen->getSize();
+	Vector2u logical = this->_forcedDisplay->size;
+
+	if (window.x == 0 || window.y == 0 || logical.x == 0 || logical.y == 0)
+		return {{0, 0}, {1, 1}};
+
+	float scale = std::min(
+		static_cast<float>(window.x) / static_cast<float>(logical.x),
+		static_cast<float>(window.y) / static_cast<float>(logical.y)
+	);
+	float width = static_cast<float>(logical.x) * scale;
+	float height = static_cast<float>(logical.y) * scale;
+
+	return {
+		{(static_cast<float>(window.x) - width) / 2.f / static_cast<float>(window.x), (static_cast<float>(window.y) - height) / 2.f / static_cast<float>(window.y)},
+		{width / static_cast<float>(window.x), height / static_cast<float>(window.y)}
+	};
+}
+
+sf::View GameManager::makeScreenView() const
+{
+	Vector2u size = this->getScreenSize();
+	sf::View view{sf::FloatRect{
+		{0, 0},
+		{static_cast<float>(size.x), static_cast<float>(size.y)}
+	}};
+
+	view.setViewport(this->getScreenViewport());
+	return view;
+}
+
+void GameManager::setSimulatedInput(std::optional<SimulatedInput> input)
+{
+	this->_simulated = std::move(input);
+}
+
+bool GameManager::isInputSimulated() const
+{
+	return this->_simulated.has_value();
+}
+
+Vector2i GameManager::getMousePosition() const
+{
+	if (this->_simulated)
+		return this->_simulated->mouse;
+	if (game->screen)
+		return game->screen->getMousePosition();
+	return {-1, -1};
+}
+
+bool GameManager::isKeyPressed(sf::Keyboard::Key key) const
+{
+	if (this->_simulated) {
+		int code = static_cast<int>(key);
+
+		if (code < 0 || code > 100)
+			return false;
+		return this->_simulated->keys[static_cast<size_t>(code)];
+	}
+	return sf::Keyboard::isKeyPressed(key);
+}
+
+void GameManager::consumeSimulatedEvent(const sf::Event &event)
+{
+	if (!this->_simulated)
+		return;
+	if (auto moved = event.getIf<sf::Event::MouseMoved>())
+		this->_simulated->mouse = moved->position;
+	else if (auto key = event.getIf<sf::Event::KeyPressed>()) {
+		int code = static_cast<int>(key->code);
+
+		if (code >= 0 && code <= 100)
+			this->_simulated->keys[static_cast<size_t>(code)] = true;
+	} else if (auto key = event.getIf<sf::Event::KeyReleased>()) {
+		int code = static_cast<int>(key->code);
+
+		if (code >= 0 && code <= 100)
+			this->_simulated->keys[static_cast<size_t>(code)] = false;
+	} else if (auto button = event.getIf<sf::Event::MouseButtonPressed>()) {
+		int code = static_cast<int>(button->button);
+
+		this->_simulated->mouse = button->position;
+		if (code >= 0 && code <= 4)
+			this->_simulated->keys[101 + static_cast<size_t>(code)] = true;
+	} else if (auto button = event.getIf<sf::Event::MouseButtonReleased>()) {
+		int code = static_cast<int>(button->button);
+
+		this->_simulated->mouse = button->position;
+		if (code >= 0 && code <= 4)
+			this->_simulated->keys[101 + static_cast<size_t>(code)] = false;
+	} else if (auto wheel = event.getIf<sf::Event::MouseWheelScrolled>())
+		this->_simulated->mouse = wheel->position;
+	this->_dispatchEvent(event);
 }
 
 TickInput GameManager::sampleInput(size_t maxEvents)
@@ -2075,7 +2216,8 @@ const GameManager::GameSettings &GameManager::getSettings() const
 
 void GameManager::centerCameraOn(Vector2f target)
 {
-	Vector2f screenSize = getScreenSize();
+	Vector2u logical = this->getScreenSize();
+	Vector2f screenSize = {static_cast<float>(logical.x), static_cast<float>(logical.y)};
 	Vector2f size = {
 		(screenSize.x - UI_SIDEBAR_WIDTH * guiScale) / this->_cameraZoom,
 		(screenSize.y - UI_TOP_BAR_HEIGHT * guiScale) / this->_cameraZoom
@@ -2094,7 +2236,8 @@ void GameManager::centerCameraOn(Vector2f target)
 
 void GameManager::setCameraView(Vector2f translate, float zoom)
 {
-	Vector2f screenSize = getScreenSize();
+	Vector2u logical = this->getScreenSize();
+	Vector2f screenSize = {static_cast<float>(logical.x), static_cast<float>(logical.y)};
 	Vector2f size;
 
 	assert_exp(zoom > 0);
@@ -2138,7 +2281,8 @@ Vector2f GameManager::getCameraTranslate() const
 
 Vector2f GameManager::getVisibleSize() const
 {
-	Vector2f screenSize = getScreenSize();
+	Vector2u logical = this->getScreenSize();
+	Vector2f screenSize = {static_cast<float>(logical.x), static_cast<float>(logical.y)};
 
 	return {
 		(screenSize.x - UI_SIDEBAR_WIDTH * guiScale) / this->_cameraZoom,
@@ -2150,7 +2294,8 @@ void GameManager::fitCameraTo(Vector2f topLeft, Vector2f size, float margin, flo
 {
 	assert_exp(minZoom > 0 && minZoom <= maxZoom);
 
-	Vector2f screenSize = getScreenSize();
+	Vector2u logical = this->getScreenSize();
+	Vector2f screenSize = {static_cast<float>(logical.x), static_cast<float>(logical.y)};
 	// What is left of the screen once the UI is out of the way. The camera is placed
 	// relative to the screen, so this area goes from (0, topBar) to (width - sidebar, height).
 	Vector2f viewport = {

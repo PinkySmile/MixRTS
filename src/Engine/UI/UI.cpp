@@ -21,7 +21,7 @@
 
 static bool isMouseOverUI(const tgui::Container::Ptr &base = nullptr)
 {
-	Vector2i pos = game->screen->getMousePosition();
+	Vector2i pos = game->game ? game->game->getMousePosition() : game->screen->getMousePosition();
 
 	pos.x /= guiScale;
 	pos.y /= guiScale;
@@ -754,12 +754,15 @@ void UI::renderAbove()
 		sf::View oldView = game->screen->getView();
 		tgui::FloatRect newView = game->gui.getView().getRect();
 
-		game->screen->setView(sf::View{
+		sf::View radarView{
 			sf::FloatRect{
 				sf::Vector2f{newView.left, newView.top},
 				sf::Vector2f{newView.width, newView.height}
 			}
-		});
+		};
+
+		radarView.setViewport(game->game->getScreenViewport());
+		game->screen->setView(radarView);
 		this->manager->renderMinimap(this->_minimapPos, this->_minimapSize);
 		game->screen->setView(oldView);
 	}
@@ -1145,7 +1148,7 @@ void UI::_handleTryPlace()
 void UI::_tileClickedNormal()
 {
 	// TODO: Hardcoded key
-	if (!this->state->selectedObjects.empty() && !sf::Keyboard::isKeyPressed(sf::Keyboard::Key::LShift)) {
+	if (!this->state->selectedObjects.empty() && !game->game->isKeyPressed(sf::Keyboard::Key::LShift)) {
 		if (this->state->selectedObjects.size() == 1) {
 			auto obj = *this->state->selectedObjects.begin();
 
@@ -1261,7 +1264,7 @@ void UI::_tileClickedNormal()
 					}
 				}
 				// TODO: Move that out of the UI class and disable it in netplay
-				if (DEBUG_MODE && sf::Keyboard::isKeyPressed(sf::Keyboard::Key::I))
+				if (DEBUG_MODE && game->game->isKeyPressed(sf::Keyboard::Key::I))
 					(*std::ranges::find(this->ownerState->myObjects, s))->setPosition(this->_placementPos);
 				else if (s->canMove())
 					event.indices.push_back(s->index);

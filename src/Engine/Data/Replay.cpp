@@ -106,6 +106,18 @@ public:
 			this->vec2s(*value.cameraSize);
 	}
 
+	void keys(const std::bitset<128> &value)
+	{
+		for (size_t i = 0; i < 16; i++) {
+			uint8_t byte = 0;
+
+			for (size_t bit = 0; bit < 8; bit++)
+				if (value[i * 8 + bit])
+					byte |= static_cast<uint8_t>(1u << bit);
+			this->u8(byte);
+		}
+	}
+
 	void indices(const std::vector<unsigned> &values)
 	{
 		this->varint(values.size());
@@ -225,6 +237,20 @@ public:
 			value.cameraSize = this->vec2s();
 		value.keys[126] = false;
 		value.keys[127] = false;
+		return value;
+	}
+
+	std::bitset<128> keys()
+	{
+		std::bitset<128> value;
+		uint8_t bits[16];
+
+		this->bytes(bits, 16);
+		for (size_t i = 0; i < 16; i++)
+			for (size_t bit = 0; bit < 8; bit++)
+				value[i * 8 + bit] = (bits[i] >> bit) & 1;
+		value[126] = false;
+		value[127] = false;
 		return value;
 	}
 };
@@ -503,6 +529,91 @@ uint32_t estimatedTimestamp(uint32_t frame, float speed)
 	return static_cast<uint32_t>(static_cast<double>(frame) * 20.0 / static_cast<double>(speed));
 }
 
+constexpr uint8_t FRAME_HAS_CAMERA = 1 << 0;
+constexpr uint8_t FRAME_HAS_MOUSE = 1 << 1;
+constexpr uint8_t FRAME_HAS_INPUTS = 1 << 2;
+constexpr uint8_t FRAME_EMPTY_INPUTS = 1 << 3;
+
+bool keysEqual(const std::bitset<128> &left, const std::bitset<128> &right)
+{
+	for (size_t bit = 0; bit < 126; bit++)
+		if (left[bit] != right[bit])
+			return false;
+	return true;
+}
+
+bool keysEmpty(const std::bitset<128> &keys)
+{
+	for (size_t bit = 0; bit < 126; bit++)
+		if (keys[bit])
+			return false;
+	return true;
+}
+
+bool cameraEqual(const ReplayInput &left, const ReplayInput &right)
+{
+	return left.cameraPos == right.cameraPos && left.cameraSize == right.cameraSize;
+}
+
+bool hasCamera(const ReplayInput &input)
+{
+	return input.cameraPos.has_value() || input.cameraSize.has_value();
+}
+
+uint8_t inputFlags(const ReplayInput &current, const ReplayInput &previous)
+{
+	uint8_t flags = 0;
+
+	if (hasCamera(current) && !cameraEqual(current, previous))
+		flags |= FRAME_HAS_CAMERA;
+	if (current.mouse != previous.mouse)
+		flags |= FRAME_HAS_MOUSE;
+	if (!keysEqual(current.keys, previous.keys)) {
+		flags |= FRAME_HAS_INPUTS;
+		if (keysEmpty(current.keys))
+			flags |= FRAME_EMPTY_INPUTS;
+	}
+	return flags;
+}
+
+void writeCompressedInput(BinaryWriter &out, const ReplayInput &input, uint8_t flags)
+{
+	if (flags & FRAME_HAS_MOUSE) {
+		out.u16(static_cast<uint16_t>(input.mouse.x));
+		out.u16(static_cast<uint16_t>(input.mouse.y));
+	}
+	if ((flags & FRAME_HAS_INPUTS) && !(flags & FRAME_EMPTY_INPUTS)) {
+		std::bitset<128> bits = input.keys;
+
+		bits[126] = false;
+		bits[127] = false;
+		out.keys(bits);
+	}
+	if (flags & FRAME_HAS_CAMERA) {
+		out.vec2s(input.cameraPos.value_or(Vector2u{}));
+		out.vec2s(input.cameraSize.value_or(Vector2u{}));
+	}
+}
+
+ReplayInput readCompressedInput(BinaryReader &in, const ReplayInput &previous, uint8_t flags)
+{
+	ReplayInput input = previous;
+
+	if (flags & FRAME_HAS_MOUSE)
+		input.mouse = {in.u16(), in.u16()};
+	if (flags & FRAME_HAS_INPUTS) {
+		if (flags & FRAME_EMPTY_INPUTS)
+			input.keys.reset();
+		else
+			input.keys = in.keys();
+	}
+	if (flags & FRAME_HAS_CAMERA) {
+		input.cameraPos = in.vec2s();
+		input.cameraSize = in.vec2s();
+	}
+	return input;
+}
+
 void padReplay(ReplayData &data)
 {
 	if (data.timestamps.size() > data.frameCount)
@@ -512,7 +623,8 @@ void padReplay(ReplayData &data)
 
 	if (data.inputs.empty())
 		return;
-	data.inputs.resize(data.players.size());
+	if (!data.players.empty())
+		data.inputs.resize(data.players.size());
 	for (auto &player : data.inputs) {
 		ReplayInput last;
 
@@ -597,17 +709,35 @@ ReplayData ReplayData::load(std::istream &stream)
 	data.frameCount = in.u32();
 
 	bool hasInputs = data.flags & FLAG_INPUTS;
+	std::vector<ReplayInput> previous(playerCount);
 
 	if (hasInputs)
 		data.inputs.resize(playerCount);
 	for (uint32_t frame = 0; frame < data.frameCount; frame++) {
+		std::vector<uint8_t> frameFlags(playerCount);
+
 		if (version >= 2)
 			data.timestamps.push_back(in.u32());
 		else
 			data.timestamps.push_back(estimatedTimestamp(frame + 1, data.speed));
+		if (version >= 3 && hasInputs) {
+			for (size_t player = 0; player < playerCount; player += 2) {
+				uint8_t packed = in.u8();
+
+				frameFlags[player] = packed & 0x0F;
+				if (player + 1 < playerCount)
+					frameFlags[player + 1] = packed >> 4;
+			}
+		}
 		for (size_t player = 0; player < playerCount; player++) {
-			if (hasInputs)
-				data.inputs[player].push_back(in.input());
+			if (hasInputs) {
+				ReplayInput input = version >= 3
+					? readCompressedInput(in, previous[player], frameFlags[player])
+					: in.input();
+
+				previous[player] = input;
+				data.inputs[player].push_back(input);
+			}
 
 			uint8_t count = in.u8();
 			for (uint8_t i = 0; i < count; i++)
@@ -668,13 +798,31 @@ void ReplayData::save(std::ostream &stream) const
 		out.u8(player.team);
 	}
 	out.u32(padded.frameCount);
+
+	std::vector<ReplayInput> previous(padded.players.size());
+
 	for (uint32_t frame = 0; frame < padded.frameCount; frame++) {
+		std::vector<uint8_t> frameFlags(padded.players.size());
+
 		out.u32(padded.timestamps[frame]);
+		if (hasInputs) {
+			for (size_t player = 0; player < padded.players.size(); player++)
+				frameFlags[player] = inputFlags(padded.inputs[player][frame], previous[player]);
+			for (size_t player = 0; player < padded.players.size(); player += 2) {
+				uint8_t packed = frameFlags[player];
+
+				if (player + 1 < padded.players.size())
+					packed |= static_cast<uint8_t>(frameFlags[player + 1] << 4);
+				out.u8(packed);
+			}
+		}
 		for (size_t player = 0; player < padded.players.size(); player++) {
 			const auto &playerFrame = frames[frame][player];
 
-			if (hasInputs)
-				out.input(padded.inputs[player][frame]);
+			if (hasInputs) {
+				writeCompressedInput(out, padded.inputs[player][frame], frameFlags[player]);
+				previous[player] = padded.inputs[player][frame];
+			}
 			assert_msg(playerFrame.size() <= 255, "Too many actions in one replay frame");
 			out.u8(static_cast<uint8_t>(playerFrame.size()));
 			for (const auto &action : playerFrame)
@@ -736,7 +884,6 @@ ReplayData ReplayData::fromGame(
 	data.actions = std::move(actions);
 	data.inputs = std::move(inputs);
 	data.timestamps = std::move(timestamps);
-	padReplay(data);
 	for (size_t i = 0; i < params.players.size(); i++) {
 		const auto &player = params.players[i];
 
@@ -749,6 +896,8 @@ ReplayData ReplayData::fromGame(
 			static_cast<uint8_t>(player.team)
 		});
 	}
+	// Padding matches inputs to the player count, so the players have to exist first.
+	padReplay(data);
 	return data;
 }
 

@@ -170,12 +170,16 @@ Contains the metadata associated with a player.
 
 ## 4.2. PlayerInput
 
-Contains the player's input state for a given frame.
+Contains the player's input state for a given frame. Version 3 stores only the fields that changed since the previous frame of the same player. The first frame is compared with a default state: mouse `(0, 0)`, no keys, and no camera.
 
-| Type | Description |
-| --- | --- |
-| `Vector2fp16` | Mouse position, relative to the screen |
-| `Uint128` | Bitfield representing pressed keys and additional input state |
+| Type | Presence condition | Description |
+| --- | --- | --- |
+| `Vector2fp16` | Frame flag bit 1 is set | Mouse position, relative to the screen |
+| `Uint128` | Frame flag bit 2 is set and bit 3 is not set | Bitfield representing pressed keys and mouse buttons |
+| `Vector2s` | Frame flag bit 0 is set | Camera position (top-left corner) |
+| `Vector2s` | Frame flag bit 0 is set | Camera size, in pixels |
+
+If a field is omitted, the reader keeps the value from the previous frame. When frame flag bit 3 is set, the input bitfield is all zero and is not written.
 
 ### 4.2.1. Input Bitfield
 
@@ -185,24 +189,29 @@ The 128-bit integer uses the following bit assignments:
 | --- | --- |
 | 0–100 | Keyboard keys, mapped to `sf::Keyboard::Key` |
 | 101–105 | Mouse buttons, mapped to `sf::Mouse::Button` |
-| 106–125 | Reserved / unused |
-| 126 | Indicates whether the camera position field is present |
-| 127 | Indicates whether the camera size field is present |
+| 106–127 | Reserved / unused |
 
 The bitfield is serialized as a little-endian 128-bit unsigned integer.
 
 Bit numbering starts at the least significant bit (bit 0).
 
-### 4.2.2. Conditional Camera Data
+### 4.2.2. Version 2 PlayerInput
 
-The following fields are conditionally serialized according to the corresponding flags in the input bitfield.
+Version 2 always writes the mouse position and the input bitfield. Camera fields are selected by bits 126 and 127 of that bitfield:
+
+| Bit(s) | Description |
+| --- | --- |
+| 126 | Indicates whether the camera position field is present |
+| 127 | Indicates whether the camera size field is present |
 
 | Type | Presence condition | Description |
 | --- | --- | --- |
+| `Vector2fp16` | Always | Mouse position, relative to the screen |
+| `Uint128` | Always | Bitfield representing pressed keys and additional input state |
 | `Vector2s` | Bit 126 is set | Camera position (top-left corner) |
 | `Vector2s` | Bit 127 is set | Camera size, in pixels |
 
-If a flag is not set, its corresponding field is omitted.
+If a flag is not set, its corresponding camera field is omitted.
 
 ---
 
@@ -344,7 +353,7 @@ Indicates that the player closed a queue menu.
 
 ### ScreenSizeChanged
 
-Indicates that the player's screen resolution changed.
+Indicates that the player's screen resolution changed. Single-player and netplay replays both store it. Playback uses the latest value to draw the followed player at that resolution.
 
 | Type | Description |
 | --- | --- |
@@ -352,7 +361,7 @@ Indicates that the player's screen resolution changed.
 
 ### SettingsChanged
 
-Indicates that the player modified their interface settings.
+Indicates that the player modified their interface settings. The stored value is the UI scale. Single-player and netplay replays both store it.
 
 | Type | Description |
 | --- | --- |
@@ -477,15 +486,15 @@ Contains the input state and actions of a single player during a frame.
 
 | Type | Description |
 | --- | --- |
-| `Optional<PlayerInput>` | Player input state |
+| `Optional<PlayerInput>` | Player input fields selected by this player's frame flags |
 | `Uint8` | Number of actions (`a_cnt`) |
 | `[a_cnt] PlayerAction` | Actions performed during this frame |
 
 ### 7.1.1. Conditional Input Data
 
-The `PlayerInput` structure is only present when the **Player Inputs Recorded** flag is enabled in the replay header.
+The `PlayerInput` fields are only present when the **Player Inputs Recorded** flag is enabled in the replay header.
 
-If this flag is disabled, the entire `PlayerInput` structure is omitted.
+If this flag is disabled, the input fields are omitted. From version 3, each field is written only when the matching player flag in the frame header says it changed.
 
 ## 7.2. FrameData
 
@@ -494,11 +503,25 @@ Contains the frame data for all players.
 | Type | Description |
 | --- | --- |
 | `Uint32` | Milliseconds since the match started, on the recording machine's clock |
+| `[ceil(p_cnt / 2)] Uint8` | Per-player input flags. Present from version 3 when player inputs are recorded |
 | `[p_cnt] PlayerFrame` | One `PlayerFrame` for each player |
 
 The number of player frames is determined by `p_cnt`, which is defined in the replay header.
 
-### 7.2.1. Frame Timing
+### 7.2.1. Player Input Flags
+
+Each player uses 4 bits. Two players share one byte: the even player occupies the low nibble, and the next player occupies the high nibble. If `p_cnt` is odd, the unused high nibble of the last byte is 0.
+
+| Bit | Description |
+| --- | --- |
+| 0 | Has camera. Camera position and size are written. If the camera did not change, this bit is clear and the camera is omitted |
+| 1 | Has mouse. The mouse position is written. If the mouse position did not change, this bit is clear and the mouse is omitted |
+| 2 | Has inputs. The key and button state changed since the previous frame |
+| 3 | Empty inputs. Set together with bit 2 when the input bitfield is all zero, so the 16-byte bitfield is omitted |
+
+When bit 2 is clear, bit 3 is unused and the previous key and button state is kept.
+
+### 7.2.2. Frame Timing
 
 Each `FrameData` represents exactly one game simulation tick.
 
@@ -517,7 +540,7 @@ The replay file begins with metadata describing the replay, followed by the play
 | Type | Description |
 | --- | --- |
 | `Uint32` | Magic number (`0x7D4E82AF`) |
-| `Uint8` | Replay format version (`0x02`) |
+| `Uint8` | Replay format version (`0x03`) |
 | `Uint32` | Random seed used by the game |
 | `String` | Map identifier or name |
 | `Uint32` | CRC32 checksum of the map |
@@ -565,9 +588,9 @@ The replay flags field is a single `Uint8` bitfield.
 - **Random spawn (Bit 1):** Indicates whether player spawn positions were randomized.
 - **Player inputs recorded (Bit 7):** Indicates whether player input data is included in each `PlayerFrame`.
 
-When bit 7 is set, each `PlayerFrame` contains a `PlayerInput` structure before its action count.
+When bit 7 is set, each frame header contains the packed player input flags, and each `PlayerFrame` contains the `PlayerInput` fields selected by those flags before its action count.
 
-When bit 7 is not set, this structure is omitted.
+When bit 7 is not set, the flag array and the input fields are omitted.
 
 ## 8.3. Overall File Layout
 
@@ -579,7 +602,7 @@ text
 Replay
 │
 ├── Magic (0x7D4E82AF)
-├── Format Version (2)
+├── Format Version (3)
 ├── Random Seed
 ├── Map
 ├── Map CRC32
@@ -595,11 +618,12 @@ Replay
     └── [f_cnt] FrameData
         │
         ├── Timestamp
+        ├── [Optional] Player Input Flags
         └── [p_cnt] PlayerFrame
             │
             ├── [Optional] PlayerInput
-            │   ├── Mouse Position
-            │   ├── Input Bitfield
+            │   ├── [Optional] Mouse Position
+            │   ├── [Optional] Input Bitfield
             │   ├── [Optional] Camera Position
             │   └── [Optional] Camera Size
             │
@@ -629,6 +653,7 @@ The following rules should be observed when implementing a replay reader or writ
 11. **Normalized coordinates:** `Vector2fp16` values are decoded by dividing their unsigned integer representation by `65535.f`.
 12. **Checksums:** Map and faction CRC32 values use the specified CRC32 implementation.
 13. **Reserved bits:** Reserved bits should not be interpreted as meaningful data by readers of the current format.
-14. **Version compatibility:** The replay format version should be checked before parsing the file, as future versions may introduce changes to the binary layout. Version 2 adds a timestamp at the start of every frame. Readers still accept version 1, and estimate each timestamp as `frame * 20 / speed` milliseconds.
+14. **Version compatibility:** The replay format version should be checked before parsing the file, as future versions may introduce changes to the binary layout. Version 2 adds a timestamp at the start of every frame. Version 3 stores per-player input flags in the frame header and omits camera, mouse, and key fields that did not change. Readers still accept versions 1 and 2. Version 1 has no timestamps, and each timestamp is estimated as `frame * 20 / speed` milliseconds. Version 2 writes a full `PlayerInput` for every player on every frame.
 15. **Inactive players:** In a single-player debug game, a player who is not selected keeps the last known mouse and camera. Their keys are recorded as released. A player who was never selected has no camera fields.
 16. **Raw input overflow:** Actions 203 to 210 are never merged. If a tick already holds 255 actions, the remaining events are written on later ticks with their original timestamps.
+17. **Point of view:** While a replay follows a player who has recorded inputs, playback forces that player's latest screen size and UI scale, letterboxed in the window, and drives the camera, cursor and interface from the recorded inputs. The camera Y stored in the file is clamped at 0, so a camera that was above the map edge is shown at the edge. Controller events are not replayed. A file with no screen size or UI scale, including version 1 and netplay files saved before those actions were sent, uses the viewer's window size or UI scale for the missing value.

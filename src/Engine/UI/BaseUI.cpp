@@ -6,7 +6,7 @@
 #include "Debug/Profiler.hpp"
 
 
-void MYDLL_API reloadViews(sf::RenderWindow &win, tgui::Gui &gui, Vector2u size, Vector2f offset, float uiScale)
+void MYDLL_API reloadViews(sf::RenderWindow &win, tgui::Gui &gui, Vector2u size, Vector2f offset, float uiScale, sf::FloatRect viewport)
 {
 	PROFILE_SCOPE("reload views");
 	sf::View view{sf::FloatRect{
@@ -24,7 +24,9 @@ void MYDLL_API reloadViews(sf::RenderWindow &win, tgui::Gui &gui, Vector2u size,
 		}
 	};
 
+	view.setViewport(viewport);
 	win.setView(view);
+	gui.setRelativeViewport({viewport.position.x, viewport.position.y, viewport.size.x, viewport.size.y});
 	gui.setAbsoluteView(viewGui);
 }
 

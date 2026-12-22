@@ -72,6 +72,12 @@ bool DebugPanel::isVisible() const
 	return this->_window->isVisible();
 }
 
+void DebugPanel::raise()
+{
+	if (this->_window->isVisible())
+		this->_window->moveToFront();
+}
+
 DebugPanel::Page &DebugPanel::_addPage(const std::string &name)
 {
 	auto &page = this->_pages.emplace_back();

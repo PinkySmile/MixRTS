@@ -155,7 +155,7 @@ struct ReplayPlayerInfo {
 class MYDLL_API ReplayData {
 public:
 	static constexpr uint32_t MAGIC = 0x7D4E82AF;
-	static constexpr uint8_t VERSION = 2;
+	static constexpr uint8_t VERSION = 3;
 	static constexpr uint8_t VERSION_MIN = 1;
 	static constexpr uint8_t FLAG_SHORT_GAME = 1 << 0;
 	static constexpr uint8_t FLAG_RANDOM_SPAWN = 1 << 1;

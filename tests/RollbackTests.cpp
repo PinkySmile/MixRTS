@@ -280,6 +280,18 @@ TEST(RollbackMachineTest, RemoteRawKeyDoesNotRollBack)
 	EXPECT_EQ(match.sim.loads, 0);
 }
 
+TEST(RollbackMachineTest, RemoteScreenSizeDoesNotRollBack)
+{
+	Match match;
+
+	for (int i = 0; i < 8; i++)
+		ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	for (uint32_t tick = 1; tick <= 8; tick++)
+		match.remote.queued.push_back({ScreenSizeChanged{{1280, 720}}, SettingsChanged{1.5f}});
+	ASSERT_EQ(match.machine.update(50000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.loads, 0);
+}
+
 TEST(RollbackMachineTest, LateInputRollsBackOnce)
 {
 	Match match;

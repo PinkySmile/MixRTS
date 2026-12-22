@@ -49,13 +49,14 @@ public:
 	[[nodiscard]] const std::vector<RecordedAction> &getRecordedActions() const;
 	[[nodiscard]] const std::vector<ReplayInput> &getRecordedInputs() const;
 	[[nodiscard]] CrashJournal &getCrashJournal();
+	//! Screen size and UI scale changes since the previous call. The first call always reports both.
+	[[nodiscard]] std::vector<ReplayAction> takeEnvironmentChanges();
 
 protected:
 	void _updateUis();
 	void _applyUi(size_t index);
 	void _record(const ReplayAction &action);
 	void _record(const UI::Event &event);
-	void _captureEnvironment();
 	//! Records this tick's mouse, keys and camera. Rollback and replay playback override this to do nothing.
 	virtual void _captureInput();
 

@@ -10,7 +10,12 @@
 #include <deque>
 #include <list>
 #include <map>
+#include <bitset>
+#include <optional>
+#include <SFML/Graphics/Rect.hpp>
+#include <SFML/Graphics/View.hpp>
 #include <SFML/Window/Event.hpp>
+#include <SFML/Window/Keyboard.hpp>
 #include <sol/forward.hpp>
 #include "forward.hpp"
 #include "Vector.hpp"
@@ -116,6 +121,36 @@ public:
 	[[nodiscard]] TickInput sampleInput(size_t maxEvents);
 	//! While set, edge scrolling does not move the camera.
 	void setInputLocked(bool locked);
+
+	//! Screen the game is drawn for. Replay playback forces the recorded player's screen.
+	struct ForcedDisplay {
+		Vector2u size;
+		float scale = 1;
+	};
+	//! Mouse and keys replayed for the followed player. The mouse is in logical screen pixels.
+	struct SimulatedInput {
+		Vector2i mouse;
+		std::bitset<128> keys;
+	};
+	//! Forces the logical screen size and GUI scale. The first call saves the viewer's guiScale.
+	//! Clearing restores it. A zero axis is raised to 1.
+	void setForcedDisplay(std::optional<ForcedDisplay> display);
+	//! Logical screen size, or the real window size when nothing is forced.
+	[[nodiscard]] Vector2u getScreenSize() const;
+	//! Letterbox rectangle of the logical screen inside the window, in 0..1. Full window when nothing is forced.
+	[[nodiscard]] sf::FloatRect getScreenViewport() const;
+	//! Pixel view of the logical screen, placed on the letterbox viewport.
+	[[nodiscard]] sf::View makeScreenView() const;
+	//! Replaces the live mouse and keys. Empty returns to the real devices.
+	void setSimulatedInput(std::optional<SimulatedInput> input);
+	[[nodiscard]] bool isInputSimulated() const;
+	//! Simulated mouse, or the window mouse when nothing is simulated.
+	[[nodiscard]] Vector2i getMousePosition() const;
+	//! Simulated key, or the real keyboard when nothing is simulated.
+	[[nodiscard]] bool isKeyPressed(sf::Keyboard::Key key) const;
+	//! Updates the simulated mouse and keys, then delivers the event to the players.
+	//! Does not feed the input tracker and does not pause on focus loss.
+	void consumeSimulatedEvent(const sf::Event &event);
 	bool isAreaFree(const Vector2i &pos, const Vector2u &size, const std::vector<unsigned> &exclusion = {}, bool stackable = false, bool notSolid = false) const;
 	GameObject *getObjectInArea(const Vector2i &pos, const Vector2u &size, bool partial=true, const std::function<bool (GameObject *)> &fct={});
 	void getObjectsInArea(const Vector2i &pos, const Vector2u &size, std::vector<GameObject *> &objects, bool partial=true, const std::function<bool (GameObject *)> &fct={});
@@ -178,6 +213,8 @@ public:
 	//! Opens/closes the debug panel
 	void toggleDebugPanel();
 	[[nodiscard]] bool isDebugPanelOpen() const;
+	//! Puts the debug panel above widgets added after it. Does nothing when the panel is closed.
+	void raiseDebugPanel();
 	//! Toggles the "everything unlocked" debug mode
 	void toggleDebugUnlock();
 	[[nodiscard]] bool isDebugUnlocked() const;
@@ -244,6 +281,11 @@ private:
 	bool _forceStep = false;
 	bool _inputLocked = false;
 	InputTracker _input;
+	std::optional<ForcedDisplay> _forcedDisplay;
+	float _viewerGuiScale = 1;
+	std::optional<SimulatedInput> _simulated;
+
+	void _dispatchEvent(const sf::Event &event);
 
 	template<typename T>
 	void _checkObjectLocked(const std::string &name, T &object, Player &owner);

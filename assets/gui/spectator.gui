@@ -1,0 +1,22 @@
+SpinButton.SwitchPlayer {
+    Maximum = 10;
+    Minimum = 0;
+    Position = (10, 10);
+    Size = (42, 21);
+    Step = 1;
+    Value = 0;
+
+    Renderer {
+        ArrowColor = #3C3C3C;
+        ArrowColorHover = black;
+        BackgroundColor = #F5F5F5;
+        BackgroundColorHover = white;
+        BorderBetweenArrows = 2;
+        BorderColor = black;
+        Borders = (1, 1, 1, 1);
+        TextureArrowDown = None;
+        TextureArrowDownHover = None;
+        TextureArrowUp = None;
+        TextureArrowUpHover = None;
+    }
+}

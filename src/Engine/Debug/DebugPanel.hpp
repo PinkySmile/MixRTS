@@ -26,6 +26,8 @@ public:
 	//! Keeps the widgets in sync with what changed outside of the panel (called every frame).
 	void refresh();
 	[[nodiscard]] bool isVisible() const;
+	//! Puts the window above widgets added after it.
+	void raise();
 
 private:
 	struct Page {

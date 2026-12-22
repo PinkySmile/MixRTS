@@ -7,11 +7,15 @@ import sys
 
 
 MAGIC = 0x7D4E82AF
-VERSION = 2
+VERSION = 3
 VERSION_MIN = 1
 FLAG_SHORT_GAME = 1 << 0
 FLAG_RANDOM_SPAWN = 1 << 1
 FLAG_INPUTS = 1 << 7
+FRAME_HAS_CAMERA = 1 << 0
+FRAME_HAS_MOUSE = 1 << 1
+FRAME_HAS_INPUTS = 1 << 2
+FRAME_EMPTY_INPUTS = 1 << 3
 
 # Bits 0–100 follow sf::Keyboard::Key, starting at A = 0. Bit 100 is Pause.
 KEY_NAMES = (
@@ -162,9 +166,7 @@ def fmt_flags(flags):
 	return ", ".join(names) if names else "none"
 
 
-def read_input(reader):
-	mouse = (reader.u16() / 65535.0, reader.u16() / 65535.0)
-	bits = reader.bytes(16)
+def decode_keys(bits):
 	keys = []
 	buttons = []
 	reserved = []
@@ -176,6 +178,13 @@ def read_input(reader):
 				buttons.append(MOUSE_NAMES[bit - 101])
 			else:
 				reserved.append(bit)
+	return keys, buttons, reserved
+
+
+def read_input(reader):
+	mouse = (reader.u16() / 65535.0, reader.u16() / 65535.0)
+	bits = reader.bytes(16)
+	keys, buttons, reserved = decode_keys(bits)
 	camera_pos = reader.vec2s() if (bits[15] >> 6) & 1 else None
 	camera_size = reader.vec2s() if (bits[15] >> 7) & 1 else None
 	return {
@@ -185,7 +194,47 @@ def read_input(reader):
 		"reserved": reserved,
 		"camera_pos": camera_pos,
 		"camera_size": camera_size,
+		"bits": bits,
 	}
+
+
+def empty_input():
+	return {
+		"mouse": (0.0, 0.0),
+		"keys": [],
+		"buttons": [],
+		"reserved": [],
+		"camera_pos": None,
+		"camera_size": None,
+		"bits": bytes(16),
+	}
+
+
+def read_compressed_input(reader, previous, flags):
+	state = {
+		"mouse": previous["mouse"],
+		"keys": list(previous["keys"]),
+		"buttons": list(previous["buttons"]),
+		"reserved": list(previous["reserved"]),
+		"camera_pos": previous["camera_pos"],
+		"camera_size": previous["camera_size"],
+		"bits": previous["bits"],
+	}
+	if flags & FRAME_HAS_MOUSE:
+		state["mouse"] = (reader.u16() / 65535.0, reader.u16() / 65535.0)
+	if flags & FRAME_HAS_INPUTS:
+		if flags & FRAME_EMPTY_INPUTS:
+			state["bits"] = bytes(16)
+			state["keys"] = []
+			state["buttons"] = []
+			state["reserved"] = []
+		else:
+			state["bits"] = reader.bytes(16)
+			state["keys"], state["buttons"], state["reserved"] = decode_keys(state["bits"])
+	if flags & FRAME_HAS_CAMERA:
+		state["camera_pos"] = reader.vec2s()
+		state["camera_size"] = reader.vec2s()
+	return state
 
 
 def input_is_empty(state):
@@ -300,15 +349,29 @@ def load_replay(path):
 		})
 	frame_count = reader.u32()
 	has_inputs = replay["flags"] & FLAG_INPUTS
+	previous = [empty_input() for _ in range(player_count)]
 	for frame_index in range(frame_count):
 		if version >= 2:
 			timestamp = reader.u32()
 		else:
 			speed = replay["speed"] if replay["speed"] else 1.0
 			timestamp = int((frame_index + 1) * 20.0 / speed)
+		frame_flags = [0] * player_count
+		if version >= 3 and has_inputs:
+			for player in range(0, player_count, 2):
+				packed = reader.u8()
+				frame_flags[player] = packed & 0x0F
+				if player + 1 < player_count:
+					frame_flags[player + 1] = packed >> 4
 		frame = {"timestamp": timestamp, "players": []}
-		for _player in range(player_count):
-			state = read_input(reader) if has_inputs else None
+		for player in range(player_count):
+			if not has_inputs:
+				state = None
+			elif version >= 3:
+				state = read_compressed_input(reader, previous[player], frame_flags[player])
+				previous[player] = state
+			else:
+				state = read_input(reader)
 			count = reader.u8()
 			actions = [read_action(reader) for _action in range(count)]
 			frame["players"].append({"input": state, "actions": actions})

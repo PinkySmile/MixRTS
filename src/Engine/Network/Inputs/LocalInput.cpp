@@ -21,7 +21,7 @@ namespace Netplay
 
 	void LocalInput::update()
 	{
-		std::vector<ReplayAction> actions;
+		std::vector<ReplayAction> actions = this->_ui.takeEnvironmentChanges();
 
 		// A tick holds at most 255 actions. The rest stay queued for the next tick.
 		while (actions.size() < 255) {
