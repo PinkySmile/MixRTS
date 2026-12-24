@@ -145,12 +145,32 @@ struct MYDLL_API UIState {
 	static void pushUserType(sol::state &state);
 };
 
+struct PlayerStats {
+	std::string name; //
+	std::deque<unsigned> actions; //
+	unsigned actionTotal; //
+	float vision; //
+	std::pair<unsigned, unsigned> killsBU;//
+	std::pair<unsigned, unsigned> lostBU; //
+	std::pair<unsigned, unsigned> allyKillsBU; //
+	std::map<std::string, unsigned> assets; //
+	std::map<std::string, unsigned> spent;
+	std::map<std::string, unsigned> killsValue; //
+	std::map<std::string, unsigned> lostValue; //
+	std::map<std::string, unsigned> allyKillsValue; //
+	std::map<std::string, unsigned> earned;
+	std::map<std::string, unsigned> wasted;
+};
+
 class MYDLL_API Player {
 public:
 	GameManager &parent;
 	MapState &mapState;
 	PlayerState state;
 	UIState uiState;
+	// No need to save and reload state because not used when playing.
+	// State is saved only for rollback when playing, or when loading, but we are given control.
+	PlayerStats stats;
 	bool debugUnlock = false;
 
 	enum CreditStrategy {
@@ -193,6 +213,8 @@ public:
 	GameObject *getSpawnBuilding(const std::string &queue, bool stackable);
 	void onObjectLost(GameObject *obj);
 	void onObjectGained(GameObject *obj);
+	void onMyObjectKilled(GameObject *obj);
+	void onOtherObjectKilled(GameObject *obj);
 	std::vector<GameObject *> getObjects(const std::string &id);
 	const std::unordered_map<std::string, const GameObject *> &getLoadedObjects() const;
 	const std::unordered_map<std::string, const Upgrade *> &getLoadedUpgrades() const;

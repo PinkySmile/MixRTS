@@ -29,6 +29,7 @@ InGame::InGame(GameStartParams &params, std::function<void (const std::string &)
 }
 
 InGame::InGame(GameStartParams params, std::function<void (const std::string &)> &cb, const GameManager::UIFactory &factory, bool saveReplays, bool spawnStartingObjects) :
+	_gui{*game->screen},
 	_startParams(params),
 	_saveReplays(saveReplays)
 {
@@ -225,14 +226,23 @@ void InGame::saveReplay(const std::filesystem::path &dir)
 
 void InGame::render() const
 {
-	reloadViews(*game->screen, game->gui, game->game->getScreenSize(), {0, -20 * guiScale}, guiScale, game->game->getScreenViewport());
+	sf::View view{sf::FloatRect{
+		{0, -20 * guiScale},
+		{
+			static_cast<float>(game->game->getScreenSize().x),
+			static_cast<float>(game->game->getScreenSize().y)
+		}
+	}};
+
+	reloadViews(*game->screen, this->_gui, game->game->getScreenSize(), {0, -20 * guiScale}, guiScale, game->game->getScreenViewport());
 	game->game->updateRender();
 	game->game->render();
+	this->_gui.draw();
+	game->game->renderAbove();
 }
 
 void InGame::renderAbove() const
 {
-	game->game->renderAbove();
 	if (this->_tickTimes.empty())
 		return;
 

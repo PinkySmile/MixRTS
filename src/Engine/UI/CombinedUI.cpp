@@ -151,7 +151,7 @@ void CombinedUI::renderAbove()
 	if (this->_uis[this->_currentUi])
 		this->_uis[this->_currentUi]->renderAbove();
 	else
-		game->screen->setMouseCursorVisible(true);
+		game->cursorHidden = false;
 }
 
 void CombinedUI::setEnabled(bool enabled)

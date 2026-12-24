@@ -9,6 +9,8 @@
 #include <atomic>
 #include <memory>
 #include <unordered_map>
+#include <TGUI/Backend/SFML-Graphics.hpp>
+
 #include "Data/Faction.hpp"
 #include "Data/Replay.hpp"
 #include "Data/SaveState.hpp"
@@ -17,6 +19,7 @@
 
 class InGame : public IScene {
 protected:
+	mutable tgui::Gui _gui;
 	tgui::Panel::Ptr _panel;
 	GameStartParams _startParams;
 	std::deque<float> _tickTimes;

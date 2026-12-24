@@ -12,7 +12,7 @@
 #include "UI/RollbackCombinedUI.hpp"
 
 SpectatorInGame::SpectatorInGame(GameStartParams &params, uint32_t gameId, std::function<void (const std::string &)> &cb) :
-	InGame(params, cb, [humans = params.players.size()](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) {
+	ViewerInGame(params, cb, [humans = params.players.size()](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) {
 		if (playerIndex >= humans)
 			return std::make_shared<CombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex);
 		return std::shared_ptr<CombinedUI>(std::make_shared<RollbackCombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex));
@@ -123,8 +123,6 @@ void SpectatorInGame::update()
 	}
 	if (this->_client && this->_client->sourceDone() && this->_client->buffered() == 0 && !game->lobby->spectating())
 		this->_leave("");
-	game->screen->setMouseCursorVisible(false);
-	game->screen->setMouseCursorGrabbed(false);
 }
 
 void SpectatorInGame::renderAbove() const

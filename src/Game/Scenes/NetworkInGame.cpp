@@ -363,7 +363,7 @@ void NetworkInGame::consumeEvent(const sf::Event &event)
 void NetworkInGame::renderAbove() const
 {
 	if (this->_waiting()) {
-		game->screen->setMouseCursorVisible(true);
+		game->cursorHidden = false;
 		// The gray panel already covers the game. Skip the faction cursor and placement ghost.
 		if (!this->_tickTimes.empty()) {
 			char details[96];

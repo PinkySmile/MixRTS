@@ -10,7 +10,7 @@
 #include "Resources/Game.hpp"
 
 ReplayInGame::ReplayInGame(ReplayData replay, std::function<void (const std::string &)> &cb) :
-	InGame(replay.toGameStartParams(), cb, [actions = replay.actions](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) -> std::shared_ptr<CombinedUI> {
+	ViewerInGame(replay.toGameStartParams(), cb, [actions = replay.actions](const std::vector<Faction> &factions, UIState *uiState, GameManager *manager, Player *owner, std::vector<MapState> &mapStates, size_t playerIndex) -> std::shared_ptr<CombinedUI> {
 		if (playerIndex == actions.size())
 			return std::make_shared<CombinedUI>(factions, uiState, manager, owner, mapStates, playerIndex);
 		assert_msg(playerIndex < actions.size(), std::to_string(playerIndex));
@@ -28,7 +28,7 @@ ReplayInGame::ReplayInGame(ReplayData replay, std::function<void (const std::str
 		if (it->second != player.factionCrc)
 			throw std::runtime_error("Faction \"" + player.faction + "\" checksum does not match this replay's");
 	}
-	game->game->setControlledPlayer(0);
+	game->game->setControlledPlayer(UINT32_MAX);
 	this->_captureCrashState();
 }
 
@@ -38,8 +38,6 @@ ReplayInGame::~ReplayInGame()
 		game->game->setSimulatedInput(std::nullopt);
 		game->game->setForcedDisplay(std::nullopt);
 	}
-	if (this->_shieldAdded && game)
-		game->gui.remove(this->_shield);
 }
 
 bool ReplayInGame::_following() const
@@ -50,17 +48,6 @@ bool ReplayInGame::_following() const
 bool ReplayInGame::_canFollow(size_t player) const
 {
 	return player < this->_replay.inputs.size() && !this->_replay.inputs[player].empty();
-}
-
-void ReplayInGame::_ensureShield()
-{
-	if (this->_shieldAdded)
-		return;
-	this->_shield = tgui::Panel::create({"100%", "100%"});
-	this->_shield->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
-	game->gui.add(this->_shield);
-	this->_shieldAdded = true;
-	game->game->raiseDebugPanel();
 }
 
 void ReplayInGame::_applyDisplay()
@@ -100,8 +87,6 @@ void ReplayInGame::_stopFollowing()
 		game->game->setSimulatedInput(std::nullopt);
 		game->game->setForcedDisplay(std::nullopt);
 	}
-	if (this->_shield)
-		this->_shield->setVisible(false);
 }
 
 void ReplayInGame::_syncPov()
@@ -116,7 +101,6 @@ void ReplayInGame::_syncPov()
 		return;
 	}
 
-	this->_ensureShield();
 	this->_sim.emplace(this->_replay.inputs[pov], this->_replay.actions[pov]);
 
 	uint64_t tick = game->game->getTick();
@@ -133,8 +117,6 @@ void ReplayInGame::_syncPov()
 	simulated.mouse = this->_sim->mouse();
 	simulated.keys = this->_sim->keys();
 	game->game->setSimulatedInput(simulated);
-	this->_shield->setVisible(true);
-	this->_shield->moveToFront();
 	game->game->raiseDebugPanel();
 }
 
@@ -213,21 +195,14 @@ void ReplayInGame::update()
 		this->_captureCrashState();
 		this->_crashStateDirty = false;
 	}
-	game->screen->setMouseCursorVisible(this->_following());
-	game->screen->setMouseCursorGrabbed(!game->paused && !this->_following());
-}
-
-void ReplayInGame::renderAbove() const
-{
-	InGame::renderAbove();
-	if (this->_following())
-		game->screen->setMouseCursorVisible(true);
+	game->cursorHidden = false;
+	game->screen->setMouseCursorGrabbed(false);
 }
 
 void ReplayInGame::consumeEvent(const sf::Event &event)
 {
 	if (!this->_following()) {
-		InGame::consumeEvent(event);
+		ViewerInGame::consumeEvent(event);
 		return;
 	}
 	game->game->consumeGeneralEvent(event);

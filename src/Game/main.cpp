@@ -213,6 +213,19 @@ static void updateAutostart(const Args &args)
 	}
 }
 
+void reloadView()
+{
+	tgui::FloatRect viewGui{
+		{0, 0},
+		{
+			size.x / uiScale,
+			size.y / uiScale
+		}
+	};
+
+	gui.setAbsoluteView(viewGui);
+}
+
 int main(int argc, char **argv)
 {
 	Args args;
@@ -326,6 +339,7 @@ int main(int argc, char **argv)
 			}
 			game->scene.renderAbove();
 			Profiler::get().endFrame();
+			game->screen->setMouseCursorVisible(!game->cursorHidden);
 			game->screen->display();
 		}
 		return EXIT_SUCCESS;

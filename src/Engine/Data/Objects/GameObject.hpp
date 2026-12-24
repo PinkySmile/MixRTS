@@ -746,6 +746,7 @@ public:
 	//! right now: terrain, free space, stacking and crushing rules included.
 	[[nodiscard]] bool canStandOn(Vector2i tile) const;
 	[[nodiscard]] const std::map<std::string, unsigned> &getCost() const;
+	[[nodiscard]] const std::map<std::string, unsigned> &getTotalCost() const;
 	[[nodiscard]] const std::set<Vector2i> &getCheckTiles() const;
 	[[nodiscard]] const std::optional<std::string> &getBuildQueue() const;
 

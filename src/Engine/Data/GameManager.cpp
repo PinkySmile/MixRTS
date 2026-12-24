@@ -2053,6 +2053,7 @@ void GameManager::weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f p
 
 	unsigned nbRes = weapon->getIncreaseResource();
 
+	assert_exp(owner <= this->_players.size());
 	if (nbRes) {
 		Vector2i gpos = this->_map.grid.absToTileCoord(position);
 		size_t index = gpos.x + gpos.y * this->_map.grid.gridSize.x;
@@ -2137,10 +2138,13 @@ void GameManager::weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f p
 
 void GameManager::weaponUsedOn(unsigned damage, const Weapon *weapon, double dist, size_t owner, GameObject &obj)
 {
+	assert_exp(!obj.isDisposable() && !obj.isDead());
 	const Warhead *warhead = weapon->getWarhead();
 	unsigned radius = warhead->getRadius();
 	double result = damage;
 	float mult = warhead->getMultiplier(obj.getArmor());
+	assert_exp(owner <= this->_players.size());
+	Player &player = this->_players[owner];
 
 	if (radius)
 		result *= (radius - dist) / radius;
@@ -2148,6 +2152,10 @@ void GameManager::weaponUsedOn(unsigned damage, const Weapon *weapon, double dis
 	if (result < 0)
 		result = 0;
 	obj.damage(std::ceil(result), warhead->getDmgType());
+	if (obj.isDead()) {
+		obj.owner->onMyObjectKilled(&obj);
+		player.onOtherObjectKilled(&obj);
+	}
 #ifdef _DEBUG
 	if (this->debugOptions.warheads || this->debugOptions.pauseOnWarhead) {
 		WarheadHit *previousHit = this->_currentHit;
@@ -2174,10 +2182,8 @@ void GameManager::weaponUsedOn(unsigned damage, const Weapon *weapon, double dis
 				break;
 			}
 		}
-		if (canTakeControl) {
-			assert_exp(owner <= this->_players.size());
-			obj.setOwner(&this->_players[owner], takeControl->baseTime, takeControl->timeLossHit);
-		}
+		if (canTakeControl)
+			obj.setOwner(&player, takeControl->baseTime, takeControl->timeLossHit);
 	}
 }
 

@@ -1,0 +1,64 @@
+Label.PlayerName {
+    Position = (20, 0);
+    ScrollbarPolicy = Automatic;
+    Size = (210, 20);
+    Text = Player;
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
+}
+
+Picture.Faction {
+    Position = (2, 2);
+    Size = (16, 16);
+
+    Renderer {
+        Texture = "../Magnifying_glass_icon.png" Smooth;
+        TransparentTexture = false;
+    }
+}
+
+SeparatorLine.SeparatorLine1 {
+    Position = (230, 0);
+    Size = (2, 100%);
+
+    Renderer {
+        Color = black;
+    }
+}
+
+Panel.Production {
+    Position = (230, 0);
+    Size = (470, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}

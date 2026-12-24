@@ -3759,6 +3759,11 @@ const std::map<std::string, unsigned> &GameObject::getCost() const
 	return this->_cost;
 }
 
+const std::map<std::string, unsigned> & GameObject::getTotalCost() const
+{
+	return this->_cost;
+}
+
 bool GameObject::isDeployable() const
 {
 	if (this->_onDeploy || this->_selfDestruct)

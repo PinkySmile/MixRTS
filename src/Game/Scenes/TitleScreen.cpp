@@ -1188,7 +1188,6 @@ TitleScreen::~TitleScreen()
 
 void TitleScreen::render() const
 {
-	reloadViews(*game->screen, game->gui, game->screen->getSize(), {0, 0}, 1);
 }
 
 void TitleScreen::renderAbove() const
@@ -1215,7 +1214,7 @@ void TitleScreen::update()
 	}
 	if (this->_network)
 		this->_applyNetControls();
-	game->screen->setMouseCursorVisible(true);
+	game->cursorHidden = false;
 	game->screen->setMouseCursorGrabbed(false);
 	if (this->_animShowing) {
 		this->_animTimer++;

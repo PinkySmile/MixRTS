@@ -151,8 +151,6 @@ void SyncTestInGame::update()
 	if (this->_left)
 		return;
 	this->_publishCrashAnchor();
-	game->screen->setMouseCursorVisible(false);
-	game->screen->setMouseCursorGrabbed(false);
 
 	sf::Clock budget;
 

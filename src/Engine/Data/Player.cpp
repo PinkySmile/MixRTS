@@ -257,6 +257,8 @@ Player::Player(GameManager &parent, const std::vector<Faction> &factions, size_t
 	_primaryFaction(factions[index]),
 	_factions(factions)
 {
+	// TODO:
+	this->stats.name = "Player " + std::to_string(playerIndex);
 	this->state.index = playerIndex;
 	this->state.factionIndex = index;
 	for (size_t i = 0; i < factions.size(); i++) {
@@ -583,6 +585,8 @@ void Player::update()
 		for (GameObject *obj : this->state.myObjects)
 			if (!obj->isDead() && obj->countsForGame())
 				obj->damage(obj->getHealth(), DMGTYPE_GENERIC);
+
+	this->stats.vision = 1;
 }
 
 void Player::checkWon()
@@ -964,10 +968,20 @@ void Player::_handleUiEvent(const UI::SurrenderEvent &event)
 
 void Player::handleUiEvents()
 {
-	while (auto event = this->_ui->pollEvent())
+	size_t count = 0;
+
+	while (auto event = this->_ui->pollEvent()) {
+		count++;
 		std::visit([this](auto &&arg) {
 			this->_handleUiEvent(arg);
 		}, *event);
+	}
+	this->stats.actions.push_back(count);
+	this->stats.actionTotal += count;
+	while (this->stats.actions.size() >= 500) {
+		this->stats.actionTotal -= this->stats.actions.front();
+		this->stats.actions.pop_front();
+	}
 }
 
 void Player::playEVA(UI::EVASound sound, unsigned int expireIn, unsigned int priority, unsigned int cooldown, const std::string &args)
@@ -1210,6 +1224,8 @@ void Player::onObjectLost(GameObject *obj)
 		--this->state.elementsOwned[id];
 	if (!DEBUG_MODE)
 		this->recomputeLocked();
+	for (auto &[name, value] : obj->getTotalCost())
+		this->stats.assets[name] -= value;
 }
 
 void Player::onObjectGained(GameObject *obj)
@@ -1240,8 +1256,39 @@ void Player::onObjectGained(GameObject *obj)
 	++this->state.elementsOwned[group];
 	if (group != id)
 		++this->state.elementsOwned[id];
+	for (auto &[name, value] : obj->getTotalCost())
+		this->stats.assets[name] += value;
 
 	this->checkUnlocked();
+}
+
+void Player::onMyObjectKilled(GameObject *obj)
+{
+	if (obj->getTileData())
+		this->stats.lostBU.first++;
+	else
+		this->stats.lostBU.second++;
+	for (auto &[name, value] : obj->getTotalCost())
+		this->stats.lostValue[name] += value;
+}
+
+void Player::onOtherObjectKilled(GameObject *obj)
+{
+	if (obj->owner->state.team == this->state.team) {
+		if (obj->getTileData())
+			this->stats.allyKillsBU.first++;
+		else
+			this->stats.allyKillsBU.second++;
+		for (auto &[name, value] : obj->getTotalCost())
+			this->stats.allyKillsValue[name] += value;
+	} else {
+		if (obj->getTileData())
+			this->stats.killsBU.first++;
+		else
+			this->stats.killsBU.second++;
+		for (auto &[name, value] : obj->getTotalCost())
+			this->stats.killsValue[name] += value;
+	}
 }
 
 std::vector<GameObject *> Player::getObjects(const std::string &id)

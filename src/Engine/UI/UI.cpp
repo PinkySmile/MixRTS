@@ -746,9 +746,9 @@ void UI::renderAbove()
 
 	if (cursor) {
 		cursor->render();
-		game->screen->setMouseCursorVisible(false);
+		game->cursorHidden = true;
 	} else
-		game->screen->setMouseCursorVisible(true);
+		game->cursorHidden = false;
 
 	if (this->ownerState->hasRadar) {
 		sf::View oldView = game->screen->getView();

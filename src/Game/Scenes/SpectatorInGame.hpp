@@ -7,10 +7,10 @@
 
 
 #include <memory>
-#include "InGame.hpp"
+#include "ViewerInGame.hpp"
 #include "Network/Spectator/SpectatorClient.hpp"
 
-class SpectatorInGame : public InGame {
+class SpectatorInGame : public ViewerInGame {
 private:
 	uint32_t _gameId = 0;
 	bool _left = false;

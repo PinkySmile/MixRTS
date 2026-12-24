@@ -1,0 +1,208 @@
+Renderer.1 {
+    Color = black;
+}
+
+Label.PlayerName {
+    Position = (20, 0);
+    ScrollbarPolicy = Never;
+    Size = (210, 20);
+    Text = Player;
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
+}
+
+Label.Vision {
+    HorizontalAlignment = Right;
+    Position = (650, 0);
+    ScrollbarPolicy = Never;
+    Size = (50, 20);
+    Text = 0%;
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
+}
+
+Label.BULost {
+    HorizontalAlignment = Center;
+    Position = (230, 0);
+    ScrollbarPolicy = Never;
+    Size = (70, 20);
+    Text = "0/0";
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
+}
+
+Label.BUKilled {
+    HorizontalAlignment = Center;
+    Position = (300, 0);
+    ScrollbarPolicy = Never;
+    Size = (70, 20);
+    Text = "0/0";
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
+}
+
+Picture.Faction {
+    Position = (2, 2);
+    Size = (16, 16);
+
+    Renderer {
+        Texture = "../Magnifying_glass_icon.png" Smooth;
+        TransparentTexture = false;
+    }
+}
+
+Panel.LostValue {
+    Position = (370, 0);
+    Size = (140, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}
+
+Panel.KilledValue {
+    Position = (510, 0);
+    Size = (140, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}
+
+SeparatorLine.SeparatorLine1 {
+    Position = (230, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
+
+SeparatorLine.SeparatorLine2 {
+    Position = (650, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
+
+SeparatorLine.SeparatorLine3 {
+    Position = (300, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
+
+SeparatorLine.SeparatorLine4 {
+    Position = (370, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
+
+SeparatorLine.SeparatorLine7 {
+    Position = (510, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}

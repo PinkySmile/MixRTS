@@ -1,0 +1,116 @@
+Renderer.1 {
+    Color = black;
+}
+
+Label.PlayerName {
+    Position = (20, 0);
+    ScrollbarPolicy = Automatic;
+    Size = (210, 20);
+    Text = Player;
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
+}
+
+Picture.Faction {
+    Position = (2, 2);
+    Size = (16, 16);
+
+    Renderer {
+        Texture = "../Magnifying_glass_icon.png" Smooth;
+        TransparentTexture = false;
+    }
+}
+
+Panel.PassiveIncome {
+    Position = (600, 0);
+    Size = (100, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}
+
+Panel.ActiveIncome {
+    Position = (500, 0);
+    Size = (100, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}
+
+Panel.Dumps {
+    Position = (400, 0);
+    Size = (100, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}
+
+Panel.Earned {
+    Position = (230, 0);
+    Size = (170, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}
+
+SeparatorLine.SeparatorLine1 {
+    Position = (230, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
+
+SeparatorLine.SeparatorLine2 {
+    Position = (500, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
+
+SeparatorLine.SeparatorLine3 {
+    Position = (400, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
+
+SeparatorLine.SeparatorLine4 {
+    Position = (600, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}

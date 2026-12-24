@@ -473,6 +473,8 @@ add_executable(
 	src/Game/Scenes/SpectatorInGame.hpp
 	src/Game/Scenes/SyncTestInGame.cpp
 	src/Game/Scenes/SyncTestInGame.hpp
+	src/Game/Scenes/ViewerInGame.cpp
+	src/Game/Scenes/ViewerInGame.hpp
 )
 target_link_libraries(MixRTS MixRTS_Core)
 add_custom_command(TARGET MixRTS POST_BUILD COMMAND cmake -E copy_directory_if_different "${CMAKE_SOURCE_DIR}/assets" "${CMAKE_BINARY_DIR}/assets")

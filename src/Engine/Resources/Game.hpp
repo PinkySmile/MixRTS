@@ -64,6 +64,7 @@ struct MYDLL_API Game {
 	bool hosting = false;
 	bool paused = false;
 	bool lobbySettingsValid = false;
+	bool cursorHidden = false;
 	GameStartArgs lobbySettings;
 	std::filesystem::path config;
 	std::filesystem::path data;
