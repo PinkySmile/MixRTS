@@ -406,9 +406,9 @@ void GameManager::update()
 				itb = this->_liveObjects.erase(itb);
 			} else
 				++itb;
+		for (auto p : toRecompute)
+			p->recomputeLocked();
 	}
-	for (auto p : toRecompute)
-		p->recomputeLocked();
 
 	PROFILE_SET(PROFCOUNTER_OBJECTS, this->_liveObjects.size());
 	PROFILE_SET(PROFCOUNTER_PROJECTILES, this->_liveProjectiles.size());
@@ -1101,7 +1101,7 @@ Vector2u GameManager::getScreenSize() const
 	return {1, 1};
 }
 
-tgui::FloatRect GameManager::getScreenViewport() const
+sf::FloatRect GameManager::getScreenViewportSf() const
 {
 	if (!this->_forcedDisplay)
 		return {{0, 0}, {1, 1}};
@@ -1132,14 +1132,11 @@ tgui::FloatRect GameManager::getScreenViewport() const
 	};
 }
 
-sf::FloatRect GameManager::getScreenViewportSf() const
+tgui::FloatRect GameManager::getScreenViewportTgui() const
 {
-	tgui::FloatRect rect = this->getScreenViewport();
+	sf::FloatRect viewport = this->getScreenViewportSf();
 
-	return {
-		{ rect.left,  rect.top },
-		{ rect.width, rect.height }
-	};
+	return { viewport.position.x, viewport.position.y, viewport.size.x, viewport.size.y };
 }
 
 sf::View GameManager::makeScreenView() const

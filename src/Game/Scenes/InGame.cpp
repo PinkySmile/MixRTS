@@ -156,6 +156,7 @@ InGame::~InGame()
 	// Faction UI libraries are closed when GameManager is destroyed. Button callbacks are code in
 	// those libraries, so every widget has to be released while the libraries are still loaded.
 	this->_panel.reset();
+	this->_gui.removeAllWidgets();
 	game->game.reset();
 }
 
@@ -227,21 +228,24 @@ void InGame::saveReplay(const std::filesystem::path &dir)
 
 void InGame::render() const
 {
-	Vector2u size = game->screen->getSize();
+	Vector2u size = game->game->getScreenSize();
 	tgui::FloatRect viewGui{
 		{0, 0},
 		{size.x / guiScale, size.y / guiScale}
 	};
 	// TODO: Hardcoded offset for D2K
-	sf::FloatRect view{
+	sf::View view{sf::FloatRect{
 		{0, -20.f * guiScale},
 		size.to<float>()
-	};
+	}};
 	sf::View old = game->screen->getView();
+	tgui::FloatRect viewportT = game->game->getScreenViewportTgui();
+	sf::FloatRect viewportS = game->game->getScreenViewportSf();
 
+	view.setViewport(viewportS);
 	game->screen->setView(sf::View{view});
 	this->_gui.setAbsoluteView(viewGui);
-	this->_gui.setRelativeViewport(game->game->getScreenViewport());
+	this->_gui.setRelativeViewport(viewportT);
 	game->game->updateRender();
 	game->game->render();
 	this->_gui.draw();

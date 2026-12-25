@@ -978,7 +978,7 @@ void Player::handleUiEvents()
 	}
 	this->stats.actions.push_back(count);
 	this->stats.actionTotal += count;
-	while (this->stats.actions.size() >= 500) {
+	while (this->stats.actions.size() >= 4500) {
 		this->stats.actionTotal -= this->stats.actions.front();
 		this->stats.actions.pop_front();
 	}

@@ -10,6 +10,10 @@
 
 void ViewerInGame::_populateSubPanel(PlayerInfoPanel &panel)
 {
+	float apmF = panel.player->stats.actionTotal * 50.f * 60.f * this->_startParams.settings.speed / panel.player->stats.actions.size();
+	char apmS[12];
+
+	sprintf(apmS, "%.1f", apmF);
 	SET_LABEL_TEXT(panel.playerName, panel.player->stats.name);
 	SET_LABEL_TEXT(panel.kills, std::to_string(
 		panel.player->stats.killsBU.first +
@@ -21,10 +25,7 @@ void ViewerInGame::_populateSubPanel(PlayerInfoPanel &panel)
 		panel.player->stats.lostBU.first +
 		panel.player->stats.lostBU.second
 	));
-	SET_LABEL_TEXT(panel.apm, std::to_string(
-		panel.player->stats.actionTotal /
-		panel.player->stats.actions.size()
-	));
+	SET_LABEL_TEXT(panel.apm, apmS);
 	SET_LABEL_TEXT(panel.killsBU,
 		std::to_string(panel.player->stats.killsBU.first) + "/" +
 		std::to_string(panel.player->stats.killsBU.second)
