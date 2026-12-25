@@ -1936,7 +1936,9 @@ Vector2i GameObject::_findLandingSpot(GameObject *target, Vector2i preferredTile
 {
 	auto &map = *target->map;
 	Vector2u targetSize = target->getSize();
+	Vector2u carrierSize = this->getSize();
 	unsigned maxRing = std::max(map.gridSize.x, map.gridSize.y);
+	std::vector<unsigned> ignore = {this->index, target->index};
 
 	for (unsigned r = 0; r <= maxRing; r++) {
 		for (int dy = -static_cast<int>(r); dy <= static_cast<int>(r); dy++)
@@ -1965,7 +1967,18 @@ Vector2i GameObject::_findLandingSpot(GameObject *target, Vector2i preferredTile
 				if (!map.allHasAnyGridBits(footprint, target->_passFlags))
 					continue;
 				// Nothing else already sitting on target's own tile(s).
-				if (!this->manager->isAreaFree(tileAbs, targetSize, {target->index}, target->_stackable))
+				if (!this->manager->isAreaFree(tileAbs, targetSize, ignore, target->_stackable))
+					continue;
+				// The carrier lands centered on the drop tile, so its own footprint
+				// has to be free as well (a 2x2 carryall cannot sit on a neighbour).
+				Vector2i carrierAbs = tileAbs + Vector2i{
+					static_cast<int>(targetSize.x / 2),
+					static_cast<int>(targetSize.y / 2)
+				} - Vector2i{
+					static_cast<int>(carrierSize.x / 2),
+					static_cast<int>(carrierSize.y / 2)
+				};
+				if (!this->manager->isAreaFree(carrierAbs, carrierSize, ignore))
 					continue;
 				// isAreaFree only sees units that are physically there: also
 				// skip tiles another unit already reserved but hasn't entered yet.

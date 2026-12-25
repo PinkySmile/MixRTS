@@ -124,7 +124,8 @@ TEST_F(GameFixture, DevastatorSelfDestructDamagesAndCannotBeStopped)
 
 	// Stop on the tick it dies: the corpse stays for its death "stay" time, but
 	// the bystander would be freed the same tick if the blast killed it too.
-	for (unsigned i = 0; i < 120 && !deva->isDisposable(); i++) {
+	// d2k:deva self-destruct delay is 200 ticks; 20 already elapsed above.
+	for (unsigned i = 0; i < 250 && !deva->isDisposable(); i++) {
 		this->tick(1);
 		if (deva->isDead()) {
 			died = true;

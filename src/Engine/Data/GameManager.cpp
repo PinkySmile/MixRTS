@@ -796,6 +796,10 @@ void GameManager::toggleDebugUnlock()
 
 void GameManager::setControlledPlayer(size_t index)
 {
+	// UINT32_MAX means no player (viewer "None"). Any other out-of-range
+	// index is ignored so a bad debug/UI value cannot disable everyone.
+	if (index != UINT32_MAX && index >= this->_players.size())
+		return;
 	for (size_t i = 0; i < this->_players.size(); i++)
 		if (this->_players[i].isEnabled() != (index == i))
 			this->_players[i].setEnabled(index == i);
@@ -1614,6 +1618,10 @@ bool GameManager::isAreaFree(const Vector2i &absPos, const Vector2u &size, const
 
 	for (auto &o : this->_liveObjects) {
 		if (std::ranges::find(exclusion, o->index) != exclusion.end())
+			continue;
+		// Airborne objects occupy no ground tile: they must not block
+		// movement, landing, or building placement underneath them.
+		if (o->getAltitude() != 0)
 			continue;
 		if (!GameManager::_isInArea(*o, absPos, size, notSolid, true))
 			continue;

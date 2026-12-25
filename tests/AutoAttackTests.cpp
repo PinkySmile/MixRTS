@@ -277,6 +277,9 @@ TEST_F(AutoAttackTests, Dune2000UnitsAndTurretsTriggerButOtherBuildingsDoNot)
 			if (!id.starts_with("d2k:"))
 				continue;
 			if (!object->getTileData()) {
+				// Missiles such as d2k:dhmi live in units.json but are not units.
+				if (!object->countsForGame())
+					continue;
 				units++;
 				EXPECT_TRUE(object->triggersAutoAttack()) << id << " is a unit: it should trigger automatic attacks";
 			} else if (turrets.contains(id)) {

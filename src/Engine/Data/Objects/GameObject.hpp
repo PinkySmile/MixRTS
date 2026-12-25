@@ -833,6 +833,11 @@ protected:
 	void _reserveTile(Vector2i tile);
 	[[nodiscard]] Vector2i _getFacingTile() const;
 	MoveResult _updateMove(const MoveOrder &order);
+	//! Looks for the tile closest to preferredTile (preferredTile itself
+	//! included) where both target's footprint and this carrier's own
+	//! footprint can fit without overlapping any other object, and where
+	//! target's terrain is passable for it. Falls back to preferredTile
+	//! itself if nothing else is found on the whole map.
 	[[nodiscard]] Vector2i _findLandingSpot(GameObject *target, Vector2i preferredTile) const;
 	//! \param pushBlockers When the final destination is held by an allied unit, ask it to move aside
 	//!                    (instead of giving up). Used by units coming out of a building.

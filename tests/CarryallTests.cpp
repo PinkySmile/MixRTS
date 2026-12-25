@@ -153,7 +153,24 @@ TEST_F(GameFixture, CarryallDumpOrderIsCarriedToRefinery)
 		}
 
 	Vector2i dumpTile = map.absToTileCoord(refinery->getPosition() + refinery->getPoint());
+	Vector2i spiceAbs = tileCenterAbs(map, spiceTile);
 	auto *mockedUi = installMockedUI(*this->player);
+
+	// An empty harvester turns a dump order into another harvest run, so fill
+	// it first. The dump trip is the one that has to reach the refinery.
+	harvester->clearOrders();
+	mockedUi->orderQueue.emplace_back(UI::HarvestUnitEvent{{harvester->index}, Vector2u(spiceAbs.to<unsigned>())});
+	this->focusCamera({carryall, harvester, refinery, FocusRegion::tiles(map, spiceTile)});
+
+	std::optional<float> storage;
+
+	for (unsigned i = 0; i < 3000 && !storage; i++) {
+		this->tick(1);
+		storage = harvester->getStorageDisplay();
+		if (storage && *storage <= 0.f)
+			storage.reset();
+	}
+	ASSERT_TRUE(storage.has_value()) << "The harvester never harvested anything to dump";
 
 	mockedUi->orderQueue.emplace_back(UI::DumpUnitEvent{{harvester->index}, refinery->index});
 	// The carryall flies to the harvester, then both of them go to the refinery.
@@ -369,10 +386,10 @@ TEST_F(GameFixture, BusyCarryallIsNotAssignedToASecondPickup)
 //! are still counted by GameManager::isAreaFree(), so they incorrectly
 //! prevent building on the ground tile(s) below/around them. Here, a
 //! building is placed, through the same UI mouse-input path a real player
-//! would use (Player::onMouseMoved()/onLeftMouseClicked(), forwarded to the
-//! real D2KUI), on a tile directly under a flying carryall; since the
-//! carryall is airborne, this should succeed exactly as if the tile were
-//! empty.
+//! would use (Player::onMouseMoved()/onLeftMouseClicked()/onLeftMouseReleased(),
+//! forwarded to the real D2KUI), on a tile directly under a flying carryall;
+//! since the carryall is airborne, this should succeed exactly as if the tile
+//! were empty.
 //! Should currently PASS.
 TEST_F(GameFixture, BuildingCanBePlacedUnderAFlyingCarryall)
 {
@@ -423,6 +440,7 @@ TEST_F(GameFixture, BuildingCanBePlacedUnderAFlyingCarryall)
 	ui->selectBuildingForPlacement("d2k:wtra");
 	this->player->onMouseMoved(placementAbs);
 	this->player->onLeftMouseClicked(placementAbs);
+	this->player->onLeftMouseReleased(placementAbs);
 	this->tick(1);
 
 	GameObject *newBuilding = nullptr;

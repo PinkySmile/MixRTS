@@ -152,6 +152,7 @@ public:
 	//! Updates the simulated mouse and keys, then delivers the event to the players.
 	//! Does not feed the input tracker and does not pause on focus loss.
 	void consumeSimulatedEvent(const sf::Event &event);
+	//! Ground occupancy only: objects with a non-zero altitude are ignored.
 	bool isAreaFree(const Vector2i &pos, const Vector2u &size, const std::vector<unsigned> &exclusion = {}, bool stackable = false, bool notSolid = false) const;
 	GameObject *getObjectInArea(const Vector2i &pos, const Vector2u &size, bool partial=true, const std::function<bool (GameObject *)> &fct={});
 	void getObjectsInArea(const Vector2i &pos, const Vector2u &size, std::vector<GameObject *> &objects, bool partial=true, const std::function<bool (GameObject *)> &fct={});
