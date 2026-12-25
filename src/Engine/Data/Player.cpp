@@ -1084,6 +1084,7 @@ bool Player::credit(const std::string &type, unsigned int amount, CreditStrategy
 	case CREDIT_SYSTEM:
 		this->playEVA(UI::EVA_CASH_UP, 1, 0, 0);
 		this->state.systemMoney[type] += amount;
+		this->stats.earned[type] += amount;
 		return true;
 	default:
 		unsigned result = this->state.money[type] + amount;
@@ -1091,10 +1092,15 @@ bool Player::credit(const std::string &type, unsigned int amount, CreditStrategy
 		if (result <= this->state.totalStorage[type]) {
 			this->playEVA(UI::EVA_CASH_UP, 1, 0, 0);
 			this->state.money[type] = result;
+			this->stats.earned[type] += amount;
 			return true;
 		}
 		if (strategy == CREDIT_SPILL) {
+			unsigned realAmount = this->state.totalStorage[type] - this->state.money[type];
+
 			this->playEVA(UI::EVA_REQUIRE_STORAGE, 300, 1, COOLDOWN_POWER);
+			this->stats.earned[type] += realAmount;
+			this->stats.wasted[type] += amount - realAmount;
 			this->state.money[type] = this->state.totalStorage[type];
 		}
 		return false;
@@ -1111,6 +1117,7 @@ bool Player::consume(const std::string &type, unsigned int amount)
 	if (stored >= amount) {
 		this->playEVA(UI::EVA_CASH_DOWN, 1, 0, 0);
 		stored -= amount;
+		this->stats.spent[type] += amount;
 		return true;
 	}
 
@@ -1121,6 +1128,7 @@ bool Player::consume(const std::string &type, unsigned int amount)
 	this->playEVA(UI::EVA_CASH_DOWN, 1, 0, 0);
 	system -= amount - stored;
 	stored = 0;
+	this->stats.spent[type] += amount;
 	return true;
 }
 

@@ -19,15 +19,21 @@ ReplayInGame::ReplayInGame(ReplayData replay, std::function<void (const std::str
 	_replay(std::move(replay)),
 	_viewerScale(guiScale)
 {
-	if (this->_mapCrc != this->_replay.mapCrc)
-		throw std::runtime_error("Map checksum does not match this replay");
-	for (const auto &player : this->_replay.players) {
-		auto it = this->_factionCrcs.find(player.faction);
+#ifdef _DEBUG
+	if (!sf::Keyboard::isKeyPressed(sf::Keyboard::Key::RShift)) {
+#endif
+		if (this->_mapCrc != this->_replay.mapCrc)
+			throw std::runtime_error("Map checksum does not match this replay");
+		for (const auto &player : this->_replay.players) {
+			auto it = this->_factionCrcs.find(player.faction);
 
-		assert_exp(it != this->_factionCrcs.end());
-		if (it->second != player.factionCrc)
-			throw std::runtime_error("Faction \"" + player.faction + "\" checksum does not match this replay's");
+			assert_exp(it != this->_factionCrcs.end());
+			if (it->second != player.factionCrc)
+				throw std::runtime_error("Faction \"" + player.faction + "\" checksum does not match this replay's");
+		}
+#ifdef _DEBUG
 	}
+#endif
 	this->_captureCrashState();
 }
 

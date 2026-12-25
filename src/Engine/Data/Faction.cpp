@@ -155,6 +155,7 @@ Faction::Faction(const Mod &base, const std::string &name, const nlohmann::json 
 	assert_exp(data["preview"].contains("size") && data["preview"]["size"].is_object());
 	assert_exp(data["preview"]["size"].contains("x") && data["preview"]["size"]["x"].is_number_unsigned());
 	assert_exp(data["preview"]["size"].contains("y") && data["preview"]["size"]["y"].is_number_unsigned());
+	assert_exp(!data.contains("resource_icons") || data["resource_icons"].is_object());
 
 	assert_exp(data.contains("sounds") && data["sounds"].is_array());
 	for (size_t i = 0; i < data["sounds"].size(); i++)
@@ -231,6 +232,11 @@ Faction::Faction(const Mod &base, const std::string &name, const nlohmann::json 
 	this->_hasRadar = data["has_radar"];
 	this->_radarPowered = data["radar_powered"];
 
+	if (data.contains("resource_icons")) {
+		for (auto &[key, value] : data["resource_icons"].items())
+			assert_msg(value.is_string(), "data[\"resource_icons\"][" + key + "]");
+		this->_resourceIcons = data["resource_icons"];
+	}
 	if (data.contains("selectable"))
 		this->_selectable = data["selectable"];
 	if (data.contains("object_factory")) {
@@ -535,6 +541,15 @@ std::vector<Animation> &Faction::getPreview()
 Vector2u Faction::getPreviewSize() const
 {
 	return this->_previewSize;
+}
+
+std::filesystem::path Faction::getResourceIcon(const std::string &name) const
+{
+	auto it = this->_resourceIcons.find(name);
+
+	if (it == this->_resourceIcons.end())
+		return "assets/gui/spectator/resources/" + name + ".png";
+	return game->modManager.getPath(RESOURCE(this->_base.getName(), it->second)).second;
 }
 
 const std::optional<std::string> &Faction::getPrimaryQueue() const

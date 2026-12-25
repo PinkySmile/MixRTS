@@ -40,14 +40,14 @@ void ViewerInGame::_populateSubPanel(PlayerInfoPanel &panel)
 	);
 	SET_LABEL_TEXT(panel.vision, std::to_string(static_cast<size_t>(panel.player->stats.vision * 100)) + "%");
 
-	//this->_displayResources(panel.cash, panel.player->state.money, panel.player->state.systemMoney);
-	//this->_displayResources(panel.assets, panel.player->stats.assets);
-	//this->_displayResources(panel.spent, panel.player->stats.spent);
-	//this->_displayResources(panel.killsValue, panel.player->stats.killsValue);
-	//this->_displayResources(panel.lostValue, panel.player->stats.lostValue);
-	//this->_displayResources(panel.allyKillsValue, panel.player->stats.allyKillsValue);
-	//this->_displayResources(panel.earned, panel.player->stats.earned);
-	//this->_displayResources(panel.wasted, panel.player->stats.wasted);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.cash, panel.player->state.money, panel.player->state.systemMoney);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.assets, panel.player->stats.assets);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.spent, panel.player->stats.spent);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.killsValue, panel.player->stats.killsValue);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.lostValue, panel.player->stats.lostValue);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.allyKillsValue, panel.player->stats.allyKillsValue);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.earned, panel.player->stats.earned);
+	this->_displayResources(panel.player->getPrimaryFaction(), panel.wasted, panel.player->stats.wasted);
 
 	//this->_displayPowerSupply(panel.power, panel.player->stats.power);
 
@@ -152,6 +152,88 @@ void ViewerInGame::_init()
 	});
 	game->gui.add(this->_specPanel);
 	this->_applyPov();
+}
+
+void ViewerInGame::_displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, const std::map<std::string, unsigned> &map)
+{
+	if (!panel)
+		return;
+
+	float i = 0;
+	float total = 0;
+
+	for (auto w : panel->getWidgets()) {
+		std::string key = w->getWidgetName().toStdString();
+
+		if (!map.contains(key) || map.at(key) == 0)
+			panel->remove(w);
+	}
+	for (auto &[key, value] : map) {
+		if (value == 0)
+			continue;
+
+		tgui::Panel::Ptr resPanel = panel->get<tgui::Panel>(key);
+		tgui::Picture::Ptr resIcon;
+		tgui::Label::Ptr resCount;
+
+		if (resPanel) {
+			resIcon = resPanel->get<tgui::Picture>("pic");
+			resCount = resPanel->get<tgui::Label>("cnt");
+		} else {
+			tgui::Texture &texture = this->_getResourceTexture(faction, key);
+			tgui::Vector2u size = texture.getImageSize();
+
+			resPanel = tgui::Panel::create();
+			resIcon  = tgui::Picture::create();
+			resCount = tgui::Label::create();
+			resIcon->getRenderer()->setTexture(texture);
+			resIcon->setSize({ size.x, size.y });
+			resIcon->setPosition({0, "(20 - h) / 2"});
+			resCount->setPosition({"pic.w", 0});
+			resCount->getRenderer()->setTextColor(tgui::Color::White);
+			resCount->setAutoSize(true);
+			resPanel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
+			resPanel->add(resIcon, "pic");
+			resPanel->add(resCount, "cnt");
+			panel->add(resPanel, key);
+		}
+		resCount->setText(std::to_string(value));
+		resPanel->setSize({resCount->getSize().x + resCount->getPosition().x, 20});
+		total += resCount->getSize().x + resCount->getPosition().x;
+	}
+	for (auto &[key, value] : map) {
+		if (value == 0)
+			continue;
+
+		tgui::Panel::Ptr resPanel = panel->get<tgui::Panel>(key);
+
+		resPanel->setPosition({
+			tgui::Layout{"(&.w - " + std::to_string(total) + ") / 2 + " + std::to_string(i)},
+			0
+		});
+		i += resPanel->getSize().x;
+	}
+}
+
+void ViewerInGame::_displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, std::map<std::string, unsigned> map1, const std::map<std::string, unsigned> &map2)
+{
+	for (auto &[key, value] : map2)
+		map1[key] += value;
+	this->_displayResources(faction, panel, map1);
+}
+
+tgui::Texture &ViewerInGame::_getResourceTexture(const Faction &faction, const std::string &name)
+{
+	std::pair key = {faction.getName(), name};
+	auto it = this->_cachedTextures.find(key);
+
+	if (it != this->_cachedTextures.end())
+		return it->second;
+
+	tgui::Texture &result = this->_cachedTextures[key];
+
+	result.load(faction.getResourceIcon(name).native());
+	return result;
 }
 
 void ViewerInGame::_refreshStats()

@@ -39,8 +39,12 @@ protected:
 
 	tgui::Panel::Ptr _specPanel;
 	std::vector<PlayerInfoPanel> _playerPanels;
+	std::map<std::pair<std::string, std::string>, tgui::Texture> _cachedTextures;
 
 	void _init();
+	void _displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, const std::map<std::string, unsigned> &map);
+	void _displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, std::map<std::string, unsigned> map1, const std::map<std::string, unsigned> &map2);
+	tgui::Texture &_getResourceTexture(const Faction &faction, const std::string &name);
 	void _populateSubPanel(PlayerInfoPanel &panel);
 	PlayerInfoPanel _initSubPanel(const tgui::Panel::Ptr &panel, const Player &player);
 	void _initSubPanels(std::string name);
