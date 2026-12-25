@@ -106,6 +106,23 @@ tgui::Panel::Ptr generateCrashPanel(Stacktrace st, const std::exception &e)
 	return out;
 }
 
+static void reloadViews(sf::RenderWindow *win, tgui::Gui *gui)
+{
+	Vector2u size = win->getSize();
+	tgui::FloatRect viewGui{
+		{0, 0},
+		size.to<float>()
+	};
+	// TODO: Hardcoded offset for D2K
+	sf::FloatRect view{
+		{0, 0},
+		size.to<float>()
+	};
+
+	win->setView(sf::View{view});
+	gui->setAbsoluteView(viewGui);
+}
+
 void handleCrash(Stacktrace st, const std::exception &e)
 {
 	Screen *window;
@@ -146,7 +163,7 @@ void handleCrash(Stacktrace st, const std::exception &e)
 		gui = new tgui::Gui{*window};
 	}
 
-	reloadViews(*window, *gui, window->getSize(), {0, 0}, 1);
+	reloadViews(window, gui);
 	window->setMouseCursorGrabbed(false);
 	window->setMouseCursorVisible(true);
 
@@ -162,8 +179,8 @@ void handleCrash(Stacktrace st, const std::exception &e)
 		while (auto event = window->pollEvent()) {
 			if (event->is<sf::Event::Closed>())
 				window->close();
-			else if (auto resized = event->getIf<sf::Event::Resized>())
-				reloadViews(*window, *gui, resized->size, {0, 0}, 1);
+			else if (event->is<sf::Event::Resized>())
+				reloadViews(window, gui);
 			gui->handleEvent(*event);
 		}
 		window->clear(sf::Color{0xC0, 0xC0, 0xC0});

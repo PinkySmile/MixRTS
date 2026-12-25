@@ -138,7 +138,8 @@ public:
 	//! Logical screen size, or the real window size when nothing is forced.
 	[[nodiscard]] Vector2u getScreenSize() const;
 	//! Letterbox rectangle of the logical screen inside the window, in 0..1. Full window when nothing is forced.
-	[[nodiscard]] sf::FloatRect getScreenViewport() const;
+	[[nodiscard]] tgui::FloatRect getScreenViewport() const;
+	[[nodiscard]] sf::FloatRect getScreenViewportSf() const;
 	//! Pixel view of the logical screen, placed on the letterbox viewport.
 	[[nodiscard]] sf::View makeScreenView() const;
 	//! Replaces the live mouse and keys. Empty returns to the real devices.

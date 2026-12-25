@@ -47,7 +47,7 @@
 #define USE_LOADING_THREAD true
 #endif
 
-void checkCompilationEnv()
+static void checkCompilationEnv()
 {
 	char magic[] = {0x04, 0x03, 0x02, 0x01};
 	auto magicPtr = reinterpret_cast<unsigned *>(magic);
@@ -71,7 +71,7 @@ void checkCompilationEnv()
 		);*/
 }
 
-void registerScenes()
+static void registerScenes()
 {
 	bool hasLoading = USE_LOADING_THREAD;
 
@@ -85,7 +85,23 @@ void registerScenes()
 #endif
 }
 
-void handleEvents()
+static void reloadViews()
+{
+	Vector2u size = game->screen->getSize();
+	sf::FloatRect view{
+		{0, 0},
+		size.to<float>()
+	};
+	tgui::FloatRect viewGui{
+		{0, 0},
+		size.to<float>()
+	};
+
+	game->screen->setView(sf::View{view});
+	game->gui.setAbsoluteView(viewGui);
+}
+
+static void handleEvents()
 {
 	PROFILE_SCOPE("events");
 	while (auto event = game->screen->pollEvent()) {
@@ -95,7 +111,8 @@ void handleEvents()
 		else if (auto key = event->getIf<sf::Event::KeyPressed>()) {
 			if (key->code == sf::Keyboard::Key::End)
 				game->modManager.reloadAll("mods");
-		}
+		} else if (event->is<sf::Event::Resized>())
+			reloadViews();
 	#endif
 		{
 			PROFILE_SCOPE("gui");
@@ -108,7 +125,7 @@ void handleEvents()
 	}
 }
 
-void displayCrash(const std::exception &e)
+static void displayCrash(const std::exception &e)
 {
 	tgui::Panel::Ptr panel;
 	auto win = tgui::ChildWindow::create();
@@ -130,7 +147,7 @@ void displayCrash(const std::exception &e)
 	game->gui.add(win);
 }
 
-void handleStart(Args &args)
+static void handleStart(Args &args)
 {
 	if (args.speed)
 		game->lobbySettings.settings.speed = *args.speed;
@@ -213,19 +230,6 @@ static void updateAutostart(const Args &args)
 	}
 }
 
-void reloadView()
-{
-	tgui::FloatRect viewGui{
-		{0, 0},
-		{
-			size.x / uiScale,
-			size.y / uiScale
-		}
-	};
-
-	gui.setAbsoluteView(viewGui);
-}
-
 int main(int argc, char **argv)
 {
 	Args args;
@@ -299,7 +303,7 @@ int main(int argc, char **argv)
 		music.setLooping(true);
 		if (args.loadingOnly)
 			game->screen->close();
-		reloadViews(*game->screen, game->gui, game->screen->getSize(), {0, 0}, 1);
+		reloadViews();
 
 		while (game->screen->isOpen()) {
 			Profiler::get().beginFrame();

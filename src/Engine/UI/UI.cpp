@@ -13,7 +13,7 @@
 #include "Data/Effect.hpp"
 #include "Data/Weapon.hpp"
 #include "Data/Warhead.hpp"
-#include "../Data/Objects/GameObject.hpp"
+#include "Data/Objects/GameObject.hpp"
 #include "Data/Player.hpp"
 #include "Resources/Game.hpp"
 #include "Resources/Assert.hpp"
@@ -761,7 +761,7 @@ void UI::renderAbove()
 			}
 		};
 
-		radarView.setViewport(game->game->getScreenViewport());
+		radarView.setViewport(game->game->getScreenViewportSf());
 		game->screen->setView(radarView);
 		this->manager->renderMinimap(this->_minimapPos, this->_minimapSize);
 		game->screen->setView(oldView);

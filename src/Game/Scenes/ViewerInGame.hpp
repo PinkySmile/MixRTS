@@ -9,7 +9,7 @@
 #include "InGame.hpp"
 
 class ViewerInGame : public InGame {
-private:
+protected:
 	struct PlayerInfoPanel {
 		const Player *player;
 		tgui::Picture::Ptr faction;
@@ -45,7 +45,6 @@ private:
 	PlayerInfoPanel _initSubPanel(const tgui::Panel::Ptr &panel, const Player &player);
 	void _initSubPanels(std::string name);
 
-protected:
 	ViewerInGame(GameStartParams params, std::function<void (const std::string &)> &cb, const GameManager::UIFactory &factory, bool saveReplays, bool spawnStartingObjects = true);
 	ViewerInGame(GameStartParams params, std::shared_ptr<const SaveStateFile> state, std::function<void (const std::string &)> &cb);
 

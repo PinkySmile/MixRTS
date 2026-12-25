@@ -33,6 +33,7 @@ protected:
 	bool _saveReplays = true;
 	bool _replaySaved = false;
 	bool _crashAnchorPublished = false;
+	bool _controlsUi = true;
 	std::vector<uint8_t> _crashHeader;
 	std::vector<CrashReplayStream> _crashStreams;
 	//! Two slots so a crash during a capture still sees the previous completed image.

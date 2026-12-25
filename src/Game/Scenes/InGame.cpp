@@ -111,16 +111,17 @@ InGame::InGame(GameStartParams params, std::function<void (const std::string &)>
 
 	cb("Preload sprites");
 	switch (game->settings.loading) {
-		case LOADING_ALL:
-			game->game->preloadAllSprites();
-			break;
-		case LOADING_BASE_SPRITES:
-			game->game->preloadSprites();
-			break;
-		default:
-			break;
+	case LOADING_ALL:
+		game->game->preloadAllSprites();
+		break;
+	case LOADING_BASE_SPRITES:
+		game->game->preloadSprites();
+		break;
+	default:
+		break;
 	}
 	this->_captureCrashState();
+	this->_gui.add(this->_panel);
 }
 
 InGame::InGame(GameStartParams params, std::shared_ptr<const SaveStateFile> state, std::function<void (const std::string &)> &cb) :
@@ -226,19 +227,26 @@ void InGame::saveReplay(const std::filesystem::path &dir)
 
 void InGame::render() const
 {
-	sf::View view{sf::FloatRect{
-		{0, -20 * guiScale},
-		{
-			static_cast<float>(game->game->getScreenSize().x),
-			static_cast<float>(game->game->getScreenSize().y)
-		}
-	}};
+	Vector2u size = game->screen->getSize();
+	tgui::FloatRect viewGui{
+		{0, 0},
+		{size.x / guiScale, size.y / guiScale}
+	};
+	// TODO: Hardcoded offset for D2K
+	sf::FloatRect view{
+		{0, -20.f * guiScale},
+		size.to<float>()
+	};
+	sf::View old = game->screen->getView();
 
-	reloadViews(*game->screen, this->_gui, game->game->getScreenSize(), {0, -20 * guiScale}, guiScale, game->game->getScreenViewport());
+	game->screen->setView(sf::View{view});
+	this->_gui.setAbsoluteView(viewGui);
+	this->_gui.setRelativeViewport(game->game->getScreenViewport());
 	game->game->updateRender();
 	game->game->render();
 	this->_gui.draw();
 	game->game->renderAbove();
+	game->screen->setView(old);
 }
 
 void InGame::renderAbove() const
@@ -483,6 +491,8 @@ void InGame::update()
 
 void InGame::consumeEvent(const sf::Event &event)
 {
+	if (this->_controlsUi)
+		this->_gui.handleEvent(event);
 	game->game->consumeEvent(event);
 	game->game->consumeGeneralEvent(event);
 	this->_crashStateDirty = true;
@@ -490,7 +500,7 @@ void InGame::consumeEvent(const sf::Event &event)
 
 tgui::Panel::Ptr InGame::getPanel() const
 {
-	return this->_panel;
+	return nullptr;
 }
 
 InGame *InGame::create(SceneArguments *args)

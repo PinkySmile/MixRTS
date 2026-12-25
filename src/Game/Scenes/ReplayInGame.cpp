@@ -168,6 +168,7 @@ void ReplayInGame::update()
 {
 	this->_syncPov();
 
+	auto tick = game->game->getTick();
 	float sec = this->_clock.restart().asSeconds();
 
 	if (sec >= 0.25)
@@ -176,27 +177,28 @@ void ReplayInGame::update()
 	bool captured = false;
 
 	while (this->_timer >= 1) {
-		if (game->game->getTick() >= this->_replay.frameCount || game->game->finished) {
-			game->scene.switchScene("title_screen");
-			return;
-		}
-		uint64_t tick = game->game->getTick();
+		if (game->game->getTick() < this->_replay.frameCount && !game->game->finished) {
+			uint64_t tick = game->game->getTick();
 
-		this->_applyFrame(tick);
-		game->game->update();
-		if (game->game->getTick() != tick) {
-			this->_captureCrashState();
-			this->_crashStateDirty = false;
-			captured = true;
-		}
+			this->_applyFrame(tick);
+			game->game->update();
+			if (game->game->getTick() != tick) {
+				this->_captureCrashState();
+				this->_crashStateDirty = false;
+				captured = true;
+			}
+		} else
+			game->game->updateRender();
 		this->_timer -= 1;
 	}
+	if (tick != game->game->getTick())
+		for (auto &panel : this->_playerPanels)
+			this->_populateSubPanel(panel);
 	if (!captured && this->_crashStateDirty) {
 		this->_captureCrashState();
 		this->_crashStateDirty = false;
 	}
 	game->cursorHidden = false;
-	game->screen->setMouseCursorGrabbed(false);
 }
 
 void ReplayInGame::consumeEvent(const sf::Event &event)

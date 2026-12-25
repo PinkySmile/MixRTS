@@ -360,51 +360,53 @@ void GameManager::update()
 				effect.update();
 	}
 
-	PROFILE_SCOPE("cleanup");
-	for (auto &o : this->_liveObjects)
-		o->clean();
-	for (auto &p : this->_liveProjectiles)
-		p.clean();
-	for (auto &player : this->_players)
-		player.clean();
-	for (auto &player : this->_players)
-		player.handleUiEvents();
+	{
+		PROFILE_SCOPE("cleanup");
+		for (auto &o : this->_liveObjects)
+			o->clean();
+		for (auto &p : this->_liveProjectiles)
+			p.clean();
+		for (auto &player : this->_players)
+			player.clean();
+		for (auto &player : this->_players)
+			player.handleUiEvents();
 
-	for (auto &arr : this->_effects) {
-		auto ite = arr.begin();
+		for (auto &arr : this->_effects) {
+			auto ite = arr.begin();
 
-		while (ite != arr.end())
-			if (ite->isFinished())
-				ite = arr.erase(ite);
+			while (ite != arr.end())
+				if (ite->isFinished())
+					ite = arr.erase(ite);
+				else
+					++ite;
+		}
+
+		for (auto &list : this->_renderObjects | std::ranges::views::values) {
+			auto it = list.begin();
+
+			while (it != list.end())
+				if ((*it)->isDisposable())
+					it = list.erase(it);
+				else
+					++it;
+		}
+
+		auto itp = this->_liveProjectiles.begin();
+		while (itp != this->_liveProjectiles.end())
+			if (itp->isDisposable())
+				itp = this->_liveProjectiles.erase(itp);
 			else
-				++ite;
+				++itp;
+
+		auto itb = this->_liveObjects.begin();
+		std::set<Player *> toRecompute;
+		while (itb != this->_liveObjects.end())
+			if ((*itb)->isDisposable()) {
+				(*itb)->disposeOf();
+				itb = this->_liveObjects.erase(itb);
+			} else
+				++itb;
 	}
-
-	for (auto &list : this->_renderObjects | std::ranges::views::values) {
-		auto it = list.begin();
-
-		while (it != list.end())
-			if ((*it)->isDisposable())
-				it = list.erase(it);
-			else
-				++it;
-	}
-
-	auto itp = this->_liveProjectiles.begin();
-	while (itp != this->_liveProjectiles.end())
-		if (itp->isDisposable())
-			itp = this->_liveProjectiles.erase(itp);
-		else
-			++itp;
-
-	auto itb = this->_liveObjects.begin();
-	std::set<Player *> toRecompute;
-	while (itb != this->_liveObjects.end())
-		if ((*itb)->isDisposable()) {
-			(*itb)->disposeOf();
-			itb = this->_liveObjects.erase(itb);
-		} else
-			++itb;
 	for (auto p : toRecompute)
 		p->recomputeLocked();
 
@@ -1099,11 +1101,12 @@ Vector2u GameManager::getScreenSize() const
 	return {1, 1};
 }
 
-sf::FloatRect GameManager::getScreenViewport() const
+tgui::FloatRect GameManager::getScreenViewport() const
 {
-	if (!this->_forcedDisplay || !game || !game->screen)
+	if (!this->_forcedDisplay)
 		return {{0, 0}, {1, 1}};
 
+	assert_exp(game->screen);
 	Vector2u window = game->screen->getSize();
 	Vector2u logical = this->_forcedDisplay->size;
 
@@ -1118,8 +1121,24 @@ sf::FloatRect GameManager::getScreenViewport() const
 	float height = static_cast<float>(logical.y) * scale;
 
 	return {
-		{(static_cast<float>(window.x) - width) / 2.f / static_cast<float>(window.x), (static_cast<float>(window.y) - height) / 2.f / static_cast<float>(window.y)},
-		{width / static_cast<float>(window.x), height / static_cast<float>(window.y)}
+		{
+			(static_cast<float>(window.x) - width)  / 2.f / static_cast<float>(window.x),
+			(static_cast<float>(window.y) - height) / 2.f / static_cast<float>(window.y)
+		},
+		{
+			width  / static_cast<float>(window.x),
+			height / static_cast<float>(window.y)
+		}
+	};
+}
+
+sf::FloatRect GameManager::getScreenViewportSf() const
+{
+	tgui::FloatRect rect = this->getScreenViewport();
+
+	return {
+		{ rect.left,  rect.top },
+		{ rect.width, rect.height }
 	};
 }
 
@@ -1131,7 +1150,7 @@ sf::View GameManager::makeScreenView() const
 		{static_cast<float>(size.x), static_cast<float>(size.y)}
 	}};
 
-	view.setViewport(this->getScreenViewport());
+	view.setViewport(this->getScreenViewportSf());
 	return view;
 }
 

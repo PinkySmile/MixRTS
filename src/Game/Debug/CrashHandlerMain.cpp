@@ -160,8 +160,15 @@ int crashHandlerMain()
 		while (auto event = window.pollEvent()) {
 			if (event->is<sf::Event::Closed>())
 				window.close();
-			else if (auto resized = event->getIf<sf::Event::Resized>())
-				reloadViews(window, gui, resized->size, {0, 0}, 1);
+			else if (auto resized = event->getIf<sf::Event::Resized>()) {
+				Vector2u size = resized->size;
+				tgui::FloatRect viewGui{
+					{0, 0},
+					size.to<float>()
+				};
+
+				game->gui.setAbsoluteView(viewGui);
+			}
 			gui.handleEvent(*event);
 		}
 		window.clear(sf::Color{0xC0, 0xC0, 0xC0});

@@ -102,16 +102,19 @@ void ViewerInGame::_initSubPanels(std::string name)
 	}
 
 	auto &players = game->game->getPlayers();
-	auto subPanel = tgui::Panel::create({20, 20});
+	auto subPanel = tgui::Panel::create({700, 20});
 
 	std::ranges::transform(name, name.begin(), [](char c) { return std::tolower(c); });
 	name = "assets/gui/spectator/" + name;
 	panel->setSize({700, players.size() * 20.f});
+	subPanel->setPosition(0, 0);
 	subPanel->loadWidgetsFromFile(name + "_title.gui");
+	subPanel->getRenderer()->setBackgroundColor(tgui::Color{0, 0, 0, 0x40});
 	panel->add(subPanel);
 	for (size_t i = 0; i < players.size(); i++) {
-		subPanel = tgui::Panel::create({20, 20});
+		subPanel = tgui::Panel::create({700, 20});
 		subPanel->loadWidgetsFromFile(name + "_line.gui");
+		subPanel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
 		subPanel->setPosition(0, 20 * (i + 1));
 		this->_playerPanels.push_back(this->_initSubPanel(subPanel, players[i]));
 		panel->add(subPanel);
@@ -120,6 +123,7 @@ void ViewerInGame::_initSubPanels(std::string name)
 
 void ViewerInGame::_init()
 {
+	this->_controlsUi = false;
 	this->_specPanel = tgui::Panel::create();
 	this->_specPanel->loadWidgetsFromFile("assets/gui/spectator/main.gui");
 	this->_specPanel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
@@ -148,7 +152,7 @@ void ViewerInGame::_init()
 	button->onClick([]{
 		game->scene.switchScene("title_screen");
 	});
-	this->_panel->add(this->_specPanel);
+	game->gui.add(this->_specPanel);
 }
 
 ViewerInGame::ViewerInGame(

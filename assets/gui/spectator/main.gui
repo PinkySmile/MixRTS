@@ -64,7 +64,7 @@ Panel.InfoPanel {
     Size = (700, 150);
 
     Renderer {
-        BackgroundColor = #00000044;
+        BackgroundColor = #00000080;
         BorderColor = black;
         TextureBackground = None;
     }
