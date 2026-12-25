@@ -21,7 +21,6 @@ SpectatorInGame::SpectatorInGame(GameStartParams &params, uint32_t gameId, std::
 {
 	assert_exp(params.players.size() <= UINT8_MAX);
 	this->_sim = std::make_unique<Netplay::GameManagerSimulation>(*game->game, params.players.size());
-	game->game->setControlledPlayer(0);
 }
 
 void SpectatorInGame::_leave(const std::string &message)
@@ -77,6 +76,7 @@ void SpectatorInGame::update()
 	if (this->_left)
 		return;
 	this->_publishCrashAnchor();
+	auto tick = game->game->getTick();
 
 	std::optional<uint8_t> source = game->lobby->spectateSource();
 
@@ -95,7 +95,7 @@ void SpectatorInGame::update()
 		if (std::optional<GameManager::GameStateSnapshot> state = this->_client->takeState()) {
 			game->logger.info("Spectator loaded snapshot at tick " + std::to_string(state->tick));
 			game->game->loadState(*state);
-			game->game->setControlledPlayer(0);
+			this->_applyPov();
 			this->_timer = 0;
 		}
 	}
@@ -123,11 +123,13 @@ void SpectatorInGame::update()
 	}
 	if (this->_client && this->_client->sourceDone() && this->_client->buffered() == 0 && !game->lobby->spectating())
 		this->_leave("");
+	if (tick != game->game->getTick())
+		this->_refreshStats();
 }
 
 void SpectatorInGame::renderAbove() const
 {
-	InGame::renderAbove();
+	ViewerInGame::renderAbove();
 
 	char buffer[160];
 	auto old = game->screen->getView();
@@ -162,7 +164,7 @@ void SpectatorInGame::consumeEvent(const sf::Event &event)
 			return;
 		}
 	}
-	InGame::consumeEvent(event);
+	ViewerInGame::consumeEvent(event);
 }
 
 SpectatorInGame *SpectatorInGame::create(SceneArguments *args)

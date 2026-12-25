@@ -615,7 +615,7 @@ TEST_F(GameFixture, ForcedDisplayLetterboxesAndRestoresScale)
 	EXPECT_EQ(this->manager->getScreenSize().y, window.y);
 	EXPECT_FLOAT_EQ(guiScale, 2.f);
 
-	sf::FloatRect viewport = this->manager->getScreenViewport();
+	sf::FloatRect viewport = this->manager->getScreenViewportSf();
 
 	EXPECT_NEAR(viewport.size.x, 0.5f, 0.02f);
 	EXPECT_NEAR(viewport.size.y, 1.f, 0.02f);
@@ -625,7 +625,7 @@ TEST_F(GameFixture, ForcedDisplayLetterboxesAndRestoresScale)
 	this->manager->setForcedDisplay(std::nullopt);
 	EXPECT_FLOAT_EQ(guiScale, before);
 	EXPECT_EQ(this->manager->getScreenSize().x, window.x);
-	sf::FloatRect full = this->manager->getScreenViewport();
+	sf::FloatRect full = this->manager->getScreenViewportSf();
 
 	EXPECT_FLOAT_EQ(full.position.x, 0.f);
 	EXPECT_FLOAT_EQ(full.size.x, 1.f);

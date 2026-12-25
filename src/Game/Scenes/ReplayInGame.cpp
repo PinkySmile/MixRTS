@@ -28,7 +28,6 @@ ReplayInGame::ReplayInGame(ReplayData replay, std::function<void (const std::str
 		if (it->second != player.factionCrc)
 			throw std::runtime_error("Faction \"" + player.faction + "\" checksum does not match this replay's");
 	}
-	game->game->setControlledPlayer(UINT32_MAX);
 	this->_captureCrashState();
 }
 
@@ -192,13 +191,11 @@ void ReplayInGame::update()
 		this->_timer -= 1;
 	}
 	if (tick != game->game->getTick())
-		for (auto &panel : this->_playerPanels)
-			this->_populateSubPanel(panel);
+		this->_refreshStats();
 	if (!captured && this->_crashStateDirty) {
 		this->_captureCrashState();
 		this->_crashStateDirty = false;
 	}
-	game->cursorHidden = false;
 }
 
 void ReplayInGame::consumeEvent(const sf::Event &event)

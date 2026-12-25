@@ -51,11 +51,11 @@ void ViewerInGame::_populateSubPanel(PlayerInfoPanel &panel)
 
 	//this->_displayPowerSupply(panel.power, panel.player->stats.power);
 
-	//panel.army;
-	//panel.dumps;
-	//panel.activeIncome;
-	//panel.passiveIncome;
-	//panel.production;
+	//this->_displayObjects(panel.army);
+	//this->_displayObjects(panel.dumps);
+	//this->_displayObjects(panel.activeIncome);
+	//this->_displayObjects(panel.passiveIncome);
+	//this->_displayObjects(panel.production);
 }
 
 ViewerInGame::PlayerInfoPanel ViewerInGame::_initSubPanel(const tgui::Panel::Ptr &panel, const Player &player)
@@ -144,16 +144,31 @@ void ViewerInGame::_init()
 	tabs->onItemSelect([this](const tgui::String &name){
 		this->_initSubPanels(name.toStdString());
 	});
-	pov->onItemSelect([](unsigned index) {
-		if (index == 0)
-			game->game->setControlledPlayer(UINT32_MAX);
-		else
-			game->game->setControlledPlayer(index - 1);
+	pov->onItemSelect([this](unsigned) {
+		this->_applyPov();
 	});
 	button->onClick([]{
 		game->scene.switchScene("title_screen");
 	});
 	game->gui.add(this->_specPanel);
+	this->_applyPov();
+}
+
+void ViewerInGame::_refreshStats()
+{
+	for (auto &panel : this->_playerPanels)
+		this->_populateSubPanel(panel);
+}
+
+void ViewerInGame::_applyPov()
+{
+	auto pov = this->_specPanel->get<tgui::ComboBox>("PlayerPoV");
+	int index = pov->getSelectedItemIndex();
+
+	if (index <= 0)
+		game->game->setControlledPlayer(UINT32_MAX);
+	else
+		game->game->setControlledPlayer(static_cast<size_t>(index - 1));
 }
 
 ViewerInGame::ViewerInGame(
@@ -184,14 +199,19 @@ ViewerInGame::ViewerInGame(GameStartParams &params, std::function<void(const std
 	this->_init();
 }
 
+ViewerInGame::~ViewerInGame()
+{
+	if (this->_specPanel)
+		game->gui.remove(this->_specPanel);
+}
+
 void ViewerInGame::update()
 {
 	auto tick = game->game->getTick();
 
 	InGame::update();
 	if (tick != game->game->getTick())
-		for (auto &panel : this->_playerPanels)
-			this->_populateSubPanel(panel);
+		this->_refreshStats();
 }
 
 void ViewerInGame::renderAbove() const

@@ -44,12 +44,15 @@ protected:
 	void _populateSubPanel(PlayerInfoPanel &panel);
 	PlayerInfoPanel _initSubPanel(const tgui::Panel::Ptr &panel, const Player &player);
 	void _initSubPanels(std::string name);
+	void _refreshStats();
+	void _applyPov();
 
 	ViewerInGame(GameStartParams params, std::function<void (const std::string &)> &cb, const GameManager::UIFactory &factory, bool saveReplays, bool spawnStartingObjects = true);
 	ViewerInGame(GameStartParams params, std::shared_ptr<const SaveStateFile> state, std::function<void (const std::string &)> &cb);
 
 public:
 	ViewerInGame(GameStartParams &params, std::function<void (const std::string &)> &cb);
+	~ViewerInGame() override;
 
 	void update() override;
 	void renderAbove() const override;
