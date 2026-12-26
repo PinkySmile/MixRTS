@@ -51,12 +51,14 @@ void ViewerInGame::_populateSubPanel(PlayerInfoPanel &panel)
 
 	//this->_displayPowerSupply(panel.power, panel.player->stats.power);
 
+	this->_displayObjects(panel.player, panel.objects);
 	this->_displayObjects(panel.player, panel.army,  [](const GameObject *obj) { return obj->canMove(); });
 	this->_displayObjects(panel.player, panel.dumps, [](const GameObject *obj) { return !obj->getAcceptResources().empty(); });
 	this->_displayObjects(panel.player, panel.activeIncome, [](const GameObject *obj) { return obj->getResourceStorage() != 0; });
 	//this->_displayObjects(panel.passiveIncome);
 	this->_displayObjects(panel.player, panel.producers, [](const GameObject *obj) { return obj->getGivenQueue().has_value(); });
-	this->_displayObjects(panel.player, panel.production);
+
+	this->_displayQueue(panel.player, panel.production);
 }
 
 ViewerInGame::PlayerInfoPanel ViewerInGame::_initSubPanel(const tgui::Panel::Ptr &panel, const Player &player)
@@ -88,6 +90,7 @@ ViewerInGame::PlayerInfoPanel ViewerInGame::_initSubPanel(const tgui::Panel::Ptr
 	result.passiveIncome = panel->get<tgui::Panel>("PassiveIncome");
 	result.production = panel->get<tgui::Panel>("Production");
 	result.producers = panel->get<tgui::Panel>("Producers");
+	result.objects = panel->get<tgui::Panel>("Objects");
 	this->_populateSubPanel(result);
 	return result;
 }
@@ -114,7 +117,7 @@ void ViewerInGame::_initSubPanels(std::string name)
 	subPanel->loadWidgetsFromFile(name + "_title.gui");
 	subPanel->getRenderer()->setBackgroundColor(tgui::Color{0, 0, 0, 0x40});
 	panel->add(subPanel);
-	for (size_t i = 0; i < players.size(); i++) {
+	for (size_t i = 0; i < players.size() - 1; i++) {
 		subPanel = tgui::Panel::create({700, 20});
 		subPanel->loadWidgetsFromFile(name + "_line.gui");
 		subPanel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
@@ -184,7 +187,7 @@ void ViewerInGame::_orderPanels(const std::vector<tgui::Panel::Ptr> &panels, con
 	}
 }
 
-void ViewerInGame::_displayObjects(const Player *player, const tgui::Panel::Ptr &panel)
+void ViewerInGame::_displayQueue(const Player *player, const tgui::Panel::Ptr &panel)
 {
 	if (!panel)
 		return;
@@ -329,6 +332,18 @@ void ViewerInGame::_displayObjects(const Player *player, const std::unordered_ma
 		elems.push_back(resPanel);
 	}
 	this->_orderPanels(elems, panel);
+}
+
+void ViewerInGame::_displayObjects(const Player *player, const tgui::Panel::Ptr &panel)
+{
+	if (!panel)
+		return;
+
+	std::unordered_map<std::string, unsigned> count;
+
+	for (const GameObject *obj : player->state.myObjects)
+		count[obj->getId()]++;
+	this->_displayObjects(player, count, panel);
 }
 
 void ViewerInGame::_displayObjects(const Player *player, const tgui::Panel::Ptr &panel, const std::function<bool (const GameObject *)> &cb)

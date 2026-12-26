@@ -103,7 +103,7 @@ Button.Leave {
 
 ComboBox.Tabs {
     ChangeItemOnScroll = false;
-    Items = [None, Basic, Production, Income, Assets, Army, Combat, Inefficiencies];
+    Items = [None, Basic, Production, Income, Assets, Army, Combat, Inefficiencies, Objects];
     ItemsToDisplay = 0;
     MaximumItems = 0;
     Position = (10, 10);

@@ -92,7 +92,7 @@ Label.AllyBUKill {
     Position = (230, 0);
     ScrollbarPolicy = Automatic;
     Size = (160, 20);
-    Text = "0/0";
+    Text = AAAA;
     TextSize = 13;
 
     Renderer {

@@ -36,6 +36,7 @@ protected:
 		tgui::Panel::Ptr passiveIncome;
 		tgui::Panel::Ptr producers;
 		tgui::Panel::Ptr production;
+		tgui::Panel::Ptr objects;
 	};
 
 	tgui::Panel::Ptr _specPanel;
@@ -45,6 +46,7 @@ protected:
 
 	void _init();
 	void _orderPanels(const std::vector<tgui::Panel::Ptr> &panels, const tgui::Panel::Ptr &parent);
+	void _displayQueue(const Player *player, const tgui::Panel::Ptr &panel);
 	void _displayObjects(const Player *player, const tgui::Panel::Ptr &panel);
 	void _displayObjects(const Player *player, const tgui::Panel::Ptr &panel, const std::function<bool (const GameObject *)> &cb);
 	void _displayObjects(const Player *player, const std::unordered_map<std::string, unsigned> &objs, const tgui::Panel::Ptr &panel);

@@ -154,12 +154,13 @@ struct PlayerStats {
 	std::pair<unsigned, unsigned> lostBU; //
 	std::pair<unsigned, unsigned> allyKillsBU; //
 	std::map<std::string, unsigned> assets; //
-	std::map<std::string, unsigned> spent;
+	std::map<std::string, unsigned> spent; //
+	std::map<std::string, unsigned> armyValue;
 	std::map<std::string, unsigned> killsValue; //
 	std::map<std::string, unsigned> lostValue; //
 	std::map<std::string, unsigned> allyKillsValue; //
-	std::map<std::string, unsigned> earned;
-	std::map<std::string, unsigned> wasted;
+	std::map<std::string, unsigned> earned; //
+	std::map<std::string, unsigned> wasted; //
 };
 
 class MYDLL_API Player {

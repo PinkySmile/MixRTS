@@ -38,11 +38,11 @@ Label.PlayerName {
 }
 
 Label.Vision {
-    HorizontalAlignment = Right;
+    HorizontalAlignment = Center;
     Position = (650, 0);
     ScrollbarPolicy = Never;
     Size = (50, 20);
-    Text = 0%;
+    Text = AAAA;
     TextSize = 13;
     VerticalAlignment = Center;
 
@@ -78,7 +78,7 @@ Label.BULost {
     Position = (230, 0);
     ScrollbarPolicy = Never;
     Size = (70, 20);
-    Text = "0/0";
+    Text = AAAA;
     TextSize = 13;
     VerticalAlignment = Center;
 
@@ -109,12 +109,12 @@ Label.BULost {
     }
 }
 
-Label.BUKilled {
+Label.BUKill {
     HorizontalAlignment = Center;
     Position = (300, 0);
     ScrollbarPolicy = Never;
     Size = (70, 20);
-    Text = "0/0";
+    Text = AAAA;
     TextSize = 13;
     VerticalAlignment = Center;
 

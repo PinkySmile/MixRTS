@@ -42,7 +42,7 @@ Label.Kill {
     Position = (530, 0);
     ScrollbarPolicy = Automatic;
     Size = (60, 20);
-    Text = 0;
+    Text = AAAA;
     TextSize = 13;
     VerticalAlignment = Center;
 
@@ -78,7 +78,7 @@ Label.Lost {
     Position = (590, 0);
     ScrollbarPolicy = Automatic;
     Size = (60, 20);
-    Text = 0;
+    Text = AAAA;
     TextSize = 13;
     VerticalAlignment = Center;
 
@@ -114,7 +114,7 @@ Label.APM {
     Position = (650, 0);
     ScrollbarPolicy = Automatic;
     Size = (50, 20);
-    Text = 0;
+    Text = AAAA;
     TextSize = 13;
     VerticalAlignment = Center;
 
