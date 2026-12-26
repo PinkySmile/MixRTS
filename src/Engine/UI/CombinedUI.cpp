@@ -238,6 +238,21 @@ std::vector<std::shared_ptr<UI>> &CombinedUI::getUIs()
 	return this->_uis;
 }
 
+const tgui::Texture *CombinedUI::getCameoFor(const std::string &name) const
+{
+	const tgui::Texture *texture = this->_uis[this->_owner->state.factionIndex]->getCameoFor(name);
+
+	if (texture)
+		return texture;
+	for (auto &ui : this->_uis) {
+		if (ui)
+			texture = ui->getCameoFor(name);
+		if (texture)
+			return texture;
+	}
+	return nullptr;
+}
+
 std::optional<UI::Event> CombinedUI::pollEvent()
 {
 	for (auto &ui : this->_uis) {

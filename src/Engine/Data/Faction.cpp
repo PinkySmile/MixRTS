@@ -549,7 +549,7 @@ std::filesystem::path Faction::getResourceIcon(const std::string &name) const
 
 	if (it == this->_resourceIcons.end())
 		return "assets/gui/spectator/resources/" + name + ".png";
-	return game->modManager.getPath(RESOURCE(this->_base.getName(), it->second)).second;
+	return game->modManager.getPath(RESOURCE(this->_base.getName(), it->second.generic_string())).second;
 }
 
 const std::optional<std::string> &Faction::getPrimaryQueue() const

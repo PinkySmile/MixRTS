@@ -231,6 +231,7 @@ public:
 	const Faction &getFaction() const;
 	void selectBuildingForPlacement(const std::string &id);
 	bool isMouseOnUi() const;
+	const tgui::Texture *getCameoFor(const std::string &name);
 
 	virtual void playEVA(EVASound sound, unsigned expireIn, unsigned priority, unsigned cooldown, const std::string &args = "");
 	//! Drops cached live-object pointers after a state restore.
@@ -284,6 +285,7 @@ protected:
 	virtual void _displaySelectedObjectUI(const GameObject &object) = 0;
 
 	const Faction &_faction;
+	std::unordered_map<std::string, tgui::Texture> _cameos;
 	std::optional<Vector2i> _startDrag;
 	std::array<sf::Texture, 4> _selectCorners;
 	unsigned _placementAnimation[3] = {0, 0, 0};

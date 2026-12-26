@@ -166,8 +166,13 @@ int crashHandlerMain()
 					{0, 0},
 					size.to<float>()
 				};
+				sf::FloatRect view{
+					{0, 0},
+					size.to<float>()
+				};
 
-				game->gui.setAbsoluteView(viewGui);
+				window.setView(sf::View{view});
+				gui.setAbsoluteView(viewGui);
 			}
 			gui.handleEvent(*event);
 		}

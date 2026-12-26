@@ -51,11 +51,12 @@ void ViewerInGame::_populateSubPanel(PlayerInfoPanel &panel)
 
 	//this->_displayPowerSupply(panel.power, panel.player->stats.power);
 
-	//this->_displayObjects(panel.army);
-	//this->_displayObjects(panel.dumps);
-	//this->_displayObjects(panel.activeIncome);
+	this->_displayObjects(panel.player, panel.army,  [](const GameObject *obj) { return obj->canMove(); });
+	this->_displayObjects(panel.player, panel.dumps, [](const GameObject *obj) { return !obj->getAcceptResources().empty(); });
+	this->_displayObjects(panel.player, panel.activeIncome, [](const GameObject *obj) { return obj->getResourceStorage() != 0; });
 	//this->_displayObjects(panel.passiveIncome);
-	//this->_displayObjects(panel.production);
+	this->_displayObjects(panel.player, panel.producers, [](const GameObject *obj) { return obj->getGivenQueue().has_value(); });
+	this->_displayObjects(panel.player, panel.production);
 }
 
 ViewerInGame::PlayerInfoPanel ViewerInGame::_initSubPanel(const tgui::Panel::Ptr &panel, const Player &player)
@@ -86,6 +87,7 @@ ViewerInGame::PlayerInfoPanel ViewerInGame::_initSubPanel(const tgui::Panel::Ptr
 	result.activeIncome = panel->get<tgui::Panel>("ActiveIncome");
 	result.passiveIncome = panel->get<tgui::Panel>("PassiveIncome");
 	result.production = panel->get<tgui::Panel>("Production");
+	result.producers = panel->get<tgui::Panel>("Producers");
 	this->_populateSubPanel(result);
 	return result;
 }
@@ -154,6 +156,194 @@ void ViewerInGame::_init()
 	this->_applyPov();
 }
 
+void ViewerInGame::_orderPanels(const std::vector<tgui::Panel::Ptr> &panels, const tgui::Panel::Ptr &parent)
+{
+	float total = 0;
+
+	for (auto &pan : panels)
+		total += pan->getSize().x;
+	if (parent->getSize().x >= total) {
+		float i = 0;
+
+		for (auto &pan : panels | std::ranges::views::reverse) {
+			pan->setPosition({ i, 0 });
+			i += pan->getSize().x;
+		}
+	} else {
+		size_t i = 0;
+		float maxSize = 0;
+
+		for (auto &pan : panels)
+			maxSize = std::max(maxSize, pan->getSize().x);
+		// TODO: Handle cameos with different sizes better
+		total = parent->getSize().x - maxSize;
+		for (auto &pan : panels | std::ranges::views::reverse) {
+			pan->setPosition({ i++ * total / (panels.size() - 1) + maxSize - pan->getSize().x, 0 });
+			pan->moveToBack();
+		}
+	}
+}
+
+void ViewerInGame::_displayObjects(const Player *player, const tgui::Panel::Ptr &panel)
+{
+	if (!panel)
+		return;
+
+	std::vector<tgui::Widget::Ptr> widgets = panel->getWidgets();
+	std::vector<std::tuple<std::string, std::string, float, float>> producing;
+	std::vector<tgui::Panel::Ptr> elems;
+
+	for (auto &[qkey, q] : player->state.queues) {
+		std::string s = qkey + ":";
+
+		if (q.params->behavior == FactionQueue::TYPE_STARPORT) {
+			auto &e = q.entries.begin()->second;
+
+			if (e.buildProgress == 0)
+				continue;
+			for (auto [ekey, num] : q.basket)
+				while (num--)
+					producing.emplace_back(s + ekey + std::to_string(num + 1), ekey, e.buildProgress, e.buildTime);
+		} else for (auto &[ekey, e] : q.entries) {
+			if (e.buildProgress != 0)
+				producing.emplace_back(s + ekey, ekey, e.buildProgress, e.buildTime);
+		}
+	}
+	for (auto w : widgets) {
+		std::string key = w->getWidgetName().toStdString();
+		auto it = std::ranges::find_if(producing, [key](const std::tuple<std::string, std::string, float, float> &t){
+			return std::get<0>(t) == key;
+		});
+
+		if (it == producing.end())
+			panel->remove(w);
+	}
+	for (auto &[key, build, value, max] : producing) {
+		if (value == 0)
+			continue;
+
+		tgui::Panel::Ptr resPanel = panel->get<tgui::Panel>(key);
+		tgui::Picture::Ptr resIcon;
+		tgui::Label::Ptr resCount;
+		tgui::ProgressBar::Ptr resProgress;
+
+		if (resPanel) {
+			resIcon = resPanel->get<tgui::Picture>("pic");
+			resCount = resPanel->get<tgui::Label>("cnt");
+			resProgress = resPanel->get<tgui::ProgressBar>("pro");
+		} else {
+			const tgui::Texture *texture = player->getCameoFor(build);
+			assert_exp(texture);
+			tgui::Vector2u size = texture->getImageSize();
+			float width = size.x * panel->getSize().y / size.y;
+
+			resPanel    = tgui::Panel::create();
+			resIcon     = tgui::Picture::create();
+			resCount    = tgui::Label::create();
+			resProgress = tgui::ProgressBar::create();
+
+			resIcon->getRenderer()->setTexture(*texture);
+			resIcon->setSize({ "100%", "100%" });
+			resIcon->setPosition({ 0, 0 });
+
+			resProgress->setMinimum(0);
+			resProgress->setPosition({ 0, "&.h - h" });
+			resProgress->setFillDirection(tgui::ProgressBar::FillDirection::LeftToRight);
+			resProgress->setSize({ "100%", 4 });
+			resProgress->getRenderer()->setBorders({});
+			resProgress->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
+			resProgress->getRenderer()->setFillColor(tgui::Color::Green);
+
+			resCount->setPosition({ "pic.w - w", "&.h - h" });
+			resCount->setTextSize(8);
+			resCount->getRenderer()->setTextColor(tgui::Color::White);
+			resCount->getRenderer()->setTextOutlineColor(tgui::Color::Black);
+			resCount->getRenderer()->setTextOutlineThickness(1);
+			resCount->setAutoSize(true);
+
+			resPanel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
+			resPanel->setSize({ width, "100%" });
+			resPanel->add(resIcon, "pic");
+			resPanel->add(resProgress, "pro");
+			resPanel->add(resCount, "cnt");
+			panel->add(resPanel, key);
+		}
+		resCount->setText(std::to_string(static_cast<unsigned>(value * 100 / max)) + "%");
+		resProgress->setValue(value);
+		resProgress->setMaximum(max);
+		elems.push_back(resPanel);
+	}
+	this->_orderPanels(elems, panel);
+}
+
+void ViewerInGame::_displayObjects(const Player *player, const std::unordered_map<std::string, unsigned> &map, const tgui::Panel::Ptr &panel)
+{
+	if (!panel)
+		return;
+
+	std::vector<tgui::Widget::Ptr> widgets = panel->getWidgets();
+	std::vector<tgui::Panel::Ptr> elems;
+
+	for (auto w : widgets) {
+		std::string key = w->getWidgetName().toStdString();
+
+		if (!map.contains(key) || map.at(key) == 0)
+			panel->remove(w);
+	}
+	for (auto &[key, value] : map) {
+		if (value == 0)
+			continue;
+
+		tgui::Panel::Ptr resPanel = panel->get<tgui::Panel>(key);
+		tgui::Picture::Ptr resIcon;
+		tgui::Label::Ptr resCount;
+
+		if (resPanel) {
+			resIcon = resPanel->get<tgui::Picture>("pic");
+			resCount = resPanel->get<tgui::Label>("cnt");
+		} else {
+			const tgui::Texture *texture = player->getCameoFor(key);
+			if (!texture) texture = &this->_defaultCameo;
+			tgui::Vector2u size = texture->getImageSize();
+			float width = size.x * panel->getSize().y / size.y;
+
+			resPanel = tgui::Panel::create();
+			resIcon  = tgui::Picture::create();
+			resCount = tgui::Label::create();
+			resIcon->getRenderer()->setTexture(*texture);
+			resIcon->setSize({ "100%", "100%" });
+			resIcon->setPosition({ 0, 0 });
+			resCount->setPosition({"pic.w - w", "&.h - h"});
+			resCount->setTextSize(10);
+			resCount->getRenderer()->setTextColor(tgui::Color::White);
+			resCount->getRenderer()->setTextOutlineColor(tgui::Color::Black);
+			resCount->getRenderer()->setTextOutlineThickness(1);
+			resCount->setAutoSize(true);
+			resPanel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
+			resPanel->setSize({ width, "100%" });
+			resPanel->add(resIcon, "pic");
+			resPanel->add(resCount, "cnt");
+			panel->add(resPanel, key);
+		}
+		resCount->setText(std::to_string(value));
+		elems.push_back(resPanel);
+	}
+	this->_orderPanels(elems, panel);
+}
+
+void ViewerInGame::_displayObjects(const Player *player, const tgui::Panel::Ptr &panel, const std::function<bool (const GameObject *)> &cb)
+{
+	if (!panel)
+		return;
+
+	std::unordered_map<std::string, unsigned> count;
+
+	for (const GameObject *obj : player->state.myObjects)
+		if (cb(obj))
+			count[obj->getId()]++;
+	this->_displayObjects(player, count, panel);
+}
+
 void ViewerInGame::_displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, const std::map<std::string, unsigned> &map)
 {
 	if (!panel)
@@ -161,8 +351,9 @@ void ViewerInGame::_displayResources(const Faction &faction, const tgui::Panel::
 
 	float i = 0;
 	float total = 0;
+	std::vector<tgui::Widget::Ptr> widgets = panel->getWidgets();
 
-	for (auto w : panel->getWidgets()) {
+	for (auto w : widgets) {
 		std::string key = w->getWidgetName().toStdString();
 
 		if (!map.contains(key) || map.at(key) == 0)

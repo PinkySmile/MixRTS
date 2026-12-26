@@ -1,49 +1,122 @@
+Renderer.1 {
+    Color = black;
+}
+
+Label.Label1 {
+    HorizontalAlignment = Center;
+    ScrollbarPolicy = Automatic;
+    Size = (230, 20);
+    Text = Player;
+    TextSize = 13;
+    VerticalAlignment = Center;
+
     Renderer {
-        BackgroundColor = #00000080;
-        BorderColor = transparent;
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
         TextureBackground = None;
-    }
 
-    Label.Label1 {
-        HorizontalAlignment = Center;
-        ScrollbarPolicy = Automatic;
-        Size = (230, 20);
-        Text = Player;
-        TextSize = 13;
-        VerticalAlignment = Center;
-
-        Renderer {
-            BackgroundColor = transparent;
-            BorderColor = #3C3C3C;
-            Borders = (0, 0, 0, 0);
-            TextColor = white;
-            TextureBackground = None;
-
-            Scrollbar {
-                ArrowBackgroundColor = #F5F5F5;
-                ArrowBackgroundColorHover = white;
-                ArrowColor = #3C3C3C;
-                ArrowColorHover = black;
-                TextureArrowDown = None;
-                TextureArrowDownHover = None;
-                TextureArrowUp = None;
-                TextureArrowUpHover = None;
-                TextureThumb = None;
-                TextureThumbHover = None;
-                TextureTrack = None;
-                TextureTrackHover = None;
-                ThumbColor = #DCDCDC;
-                ThumbColorHover = #E6E6E6;
-                TrackColor = #F5F5F5;
-            }
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
         }
     }
+}
 
-    SeparatorLine.SeparatorLine1 {
-        Position = (230, 0);
-        Size = (2, 100%);
+SeparatorLine.SeparatorLine1 {
+    Position = (230, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}
 
-        Renderer {
-            Color = black;
+Label.Label2 {
+    HorizontalAlignment = Center;
+    Position = (230, 0);
+    ScrollbarPolicy = Automatic;
+    Size = (220, 20);
+    Text = Producers;
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
         }
     }
+}
+
+Label.Label3 {
+    HorizontalAlignment = Center;
+    Position = (450, 0);
+    ScrollbarPolicy = Automatic;
+    Size = (250, 20);
+    Text = Producing;
+    TextSize = 13;
+    VerticalAlignment = Center;
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = #3C3C3C;
+        Borders = (0, 0, 0, 0);
+        TextColor = white;
+        TextureBackground = None;
+
+        Scrollbar {
+            ArrowBackgroundColor = #F5F5F5;
+            ArrowBackgroundColorHover = white;
+            ArrowColor = #3C3C3C;
+            ArrowColorHover = black;
+            TextureArrowDown = None;
+            TextureArrowDownHover = None;
+            TextureArrowUp = None;
+            TextureArrowUpHover = None;
+            TextureThumb = None;
+            TextureThumbHover = None;
+            TextureTrack = None;
+            TextureTrackHover = None;
+            ThumbColor = #DCDCDC;
+            ThumbColorHover = #E6E6E6;
+            TrackColor = #F5F5F5;
+        }
+    }
+}
+
+SeparatorLine.SeparatorLine2 {
+    Position = (450, 0);
+    Renderer = &1;
+    Size = (2, 100%);
+}

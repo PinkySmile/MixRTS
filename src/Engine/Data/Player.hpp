@@ -221,6 +221,7 @@ public:
 
 	[[nodiscard]] bool isEnabled() const;
 	[[nodiscard]] bool hasSurrendered() const;
+	[[nodiscard]] const tgui::Texture *getCameoFor(const std::string &name) const;
 	void saveState(StateSaveContext &ctx) const;
 	void loadState(StateLoadContext &ctx);
 

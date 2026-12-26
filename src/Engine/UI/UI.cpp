@@ -1392,6 +1392,15 @@ bool UI::isMouseOnUi() const
 	return this->onUi;
 }
 
+const tgui::Texture *UI::getCameoFor(const std::string &name)
+{
+	auto it = this->_cameos.find(name);
+
+	if (it != this->_cameos.end())
+		return &it->second;
+	return nullptr;
+}
+
 void UI::_displaySelectBox(Vector2i top, Vector2u size)
 {
 	sf::Sprite sprite{this->_selectCorners[0]};

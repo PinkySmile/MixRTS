@@ -34,14 +34,20 @@ protected:
 		tgui::Panel::Ptr dumps;
 		tgui::Panel::Ptr activeIncome;
 		tgui::Panel::Ptr passiveIncome;
+		tgui::Panel::Ptr producers;
 		tgui::Panel::Ptr production;
 	};
 
 	tgui::Panel::Ptr _specPanel;
+	tgui::Texture _defaultCameo{"assets/gui/spectator/default_cameo.png"};
 	std::vector<PlayerInfoPanel> _playerPanels;
 	std::map<std::pair<std::string, std::string>, tgui::Texture> _cachedTextures;
 
 	void _init();
+	void _orderPanels(const std::vector<tgui::Panel::Ptr> &panels, const tgui::Panel::Ptr &parent);
+	void _displayObjects(const Player *player, const tgui::Panel::Ptr &panel);
+	void _displayObjects(const Player *player, const tgui::Panel::Ptr &panel, const std::function<bool (const GameObject *)> &cb);
+	void _displayObjects(const Player *player, const std::unordered_map<std::string, unsigned> &objs, const tgui::Panel::Ptr &panel);
 	void _displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, const std::map<std::string, unsigned> &map);
 	void _displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, std::map<std::string, unsigned> map1, const std::map<std::string, unsigned> &map2);
 	tgui::Texture &_getResourceTexture(const Faction &faction, const std::string &name);

@@ -5,11 +5,11 @@
 // pickup/delivery behavior. They cover 3 known bugs, all now fixed:
 //
 //   1. A carryall dropping a unit off never checked whether the destination
-//      tile (and, for the carryall itself, the 2x2 tiles it needs to land
-//      on) was actually free before placing the carried unit there. Fixed
-//      by having GameObject::_updatePickup() re-validate the landing spot
-//      right before touching down and, if it's no longer free, pick the
-//      closest free alternative instead (see GameObject::_findLandingSpot).
+//      tile was actually free for the transported unit before placing it
+//      there. The carryall itself never counts. Fixed by having
+//      GameObject::_updatePickup() re-validate the landing spot right
+//      before touching down and, if it's no longer free, pick the closest
+//      free alternative instead (see GameObject::_findLandingSpot).
 //   2. A carryall that is already busy carrying one unit could in theory
 //      still be selected by another unit requesting a pickup. This was
 //      already fixed prior to writing these tests: GameObject::canPickup()
@@ -231,6 +231,7 @@ TEST_F(GameFixture, CarryallLandingSpotBlockedByUnitPicksAnotherTile)
 
 	for (unsigned i = 0; i < 4000 && harvester->isBeingPickedUp(); i++)
 		this->tick(1);
+	ASSERT_FALSE(harvester->isBeingPickedUp()) << "The carryall should have finished dropping the harvester";
 	// Let any post-drop re-routing (e.g. re-pathing towards the actual spice)
 	// settle down.
 	this->tick(20);
@@ -240,29 +241,21 @@ TEST_F(GameFixture, CarryallLandingSpotBlockedByUnitPicksAnotherTile)
 
 	ASSERT_EQ(trikeFinalTile, spiceTile) << "Setup issue: the trike should have reached and be blocking the requested tile";
 	EXPECT_NE(harvesterFinalTile, spiceTile) << "The carryall should not have dropped the harvester on the tile occupied by the trike";
-	// The carryall itself is 2x2 tiles and lands centered on the drop tile,
-	// so any tile directly touching the blocked one would still have the
-	// carryall's own footprint overlapping it (its footprint always
-	// extends half a tile past the drop tile on every side) - the closest
-	// it can actually land is 2 tiles away (e.g. spiceTile + {2, 0}, or a
-	// diagonal {2, 2}, hence up to 2*sqrt(2) away).
-	EXPECT_LE(harvesterFinalTile.distance(spiceTile), 2 * std::sqrt(2.0)) << "The carryall should have picked the closest tile it could actually land on";
-	EXPECT_GE(harvesterFinalTile.distance(spiceTile), 2) << "The carryall's own 2x2 footprint should have kept it from landing any closer to the blocked tile";
+	// Only the harvester's own 1x1 footprint matters: the closest free tile
+	// is a neighbour of the blocked spice tile, including a diagonal.
+	EXPECT_LE(harvesterFinalTile.distance(spiceTile), std::sqrt(2.0)) << "The carryall should have picked the closest tile the harvester could stand on";
+	EXPECT_GE(harvesterFinalTile.distance(spiceTile), 1) << "The harvester should have been dropped next to the blocked tile";
 	EXPECT_TRUE(this->manager->isAreaFree(harvester->getPosition() - Vector2i(harvester->getSize()) / 2, harvester->getSize(), {harvester->index}))
 		<< "The harvester should not have been dropped on top of the trike";
-	EXPECT_TRUE(this->manager->isAreaFree(carryall->getPosition() - Vector2i(carryall->getSize()) / 2, carryall->getSize(), {carryall->index}))
-		<< "The carryall should not end up overlapping the trike either";
 }
 
 //! Bug #1 again, this time blocked by buildings instead of a moving unit: a
 //! refinery is sold and replaced by a 5x5 grid of silos (leaving only the
 //! originally requested dump tile, right in the middle of that grid, empty)
-//! while a harvester is being carried there to dump its resources. Since the
-//! carryall itself needs a 2x2 tile clearance to land, and every tile
-//! touching the requested one is now covered by a silo, none of the 4
-//! possible 2x2 landing spots including the requested tile actually fit
-//! anymore. The fixed behavior is for the carryall to notice this and land
-//! the harvester on some other free tile further out instead.
+//! while a harvester is being carried there to dump its resources. The dump
+//! tile itself is then covered, so the harvester cannot stand there. The
+//! carryall itself never counts. The fixed behavior is for the carryall to
+//! notice this and land the harvester on some other free tile instead.
 //! Should currently PASS.
 TEST_F(GameFixture, CarryallLandingSpotBlockedByBuildingsPicksAnotherTile)
 {
@@ -321,8 +314,9 @@ TEST_F(GameFixture, CarryallLandingSpotBlockedByBuildingsPicksAnotherTile)
 
 	Vector2i harvesterFinalTile = map.absToTileCoord(harvester->getPosition());
 
-	EXPECT_NE(harvesterFinalTile, dumpTile) << "The carryall cannot fit its cargo 1x1 footprint on the requested tile anymore (it's surrounded by silos), so it should have landed elsewhere";
-	EXPECT_TRUE(this->manager->isAreaFree(carryall->getPosition() - Vector2i(carryall->getSize()) / 2, carryall->getSize(), {carryall->index})) << "The carryall should not end up overlapping any of the silos";
+	EXPECT_NE(harvesterFinalTile, dumpTile) << "The harvester cannot stand on the requested tile anymore, so it should have landed elsewhere";
+	EXPECT_TRUE(this->manager->isAreaFree(harvester->getPosition() - Vector2i(harvester->getSize()) / 2, harvester->getSize(), {harvester->index}))
+		<< "The harvester should not have been dropped on top of the dummy building";
 }
 
 //! Bug #2 regression test: a carryall that is already committed to carrying

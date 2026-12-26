@@ -1,3 +1,7 @@
+Renderer.1 {
+    Color = black;
+}
+
 Label.PlayerName {
     Position = (20, 0);
     ScrollbarPolicy = Automatic;
@@ -45,20 +49,34 @@ Picture.Faction {
 
 SeparatorLine.SeparatorLine1 {
     Position = (230, 0);
+    Renderer = &1;
     Size = (2, 100%);
-
-    Renderer {
-        Color = black;
-    }
 }
 
 Panel.Production {
-    Position = (230, 0);
-    Size = (470, 20);
+    Position = (450, 0);
+    Size = (250, 20);
 
     Renderer {
         BackgroundColor = transparent;
         BorderColor = black;
         TextureBackground = None;
     }
+}
+
+Panel.Producers {
+    Position = (230, 0);
+    Size = (220, 20);
+
+    Renderer {
+        BackgroundColor = transparent;
+        BorderColor = black;
+        TextureBackground = None;
+    }
+}
+
+SeparatorLine.SeparatorLine2 {
+    Position = (450, 0);
+    Renderer = &1;
+    Size = (2, 100%);
 }

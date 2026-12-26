@@ -44,6 +44,7 @@ public:
 	void onStateRestored();
 	void setForcedCursor(std::optional<UI::Cursor> cursor);
 	std::vector<std::shared_ptr<UI>> &getUIs();
+	[[nodiscard]] const tgui::Texture *getCameoFor(const std::string &name) const;
 
 	virtual std::optional<UI::Event> pollEvent();
 	[[nodiscard]] const std::vector<RecordedAction> &getRecordedActions() const;

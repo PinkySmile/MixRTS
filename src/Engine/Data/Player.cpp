@@ -627,6 +627,11 @@ bool Player::hasSurrendered() const
 	return this->_surrendered;
 }
 
+const tgui::Texture *Player::getCameoFor(const std::string &name) const
+{
+	return this->_ui->getCameoFor(name);
+}
+
 const std::unordered_map<std::string, const GameObject *> &Player::getObjects() const
 {
 	return this->_loadedObjects;
