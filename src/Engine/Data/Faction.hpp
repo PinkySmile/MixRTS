@@ -166,7 +166,7 @@ public:
 	[[nodiscard]] const std::unordered_map<std::string, FactionQueue> &getQueues() const;
 	[[nodiscard]] std::vector<Animation> &getPreview();
 	[[nodiscard]] Vector2u getPreviewSize() const;
-	[[nodiscard]] std::filesystem::path getResourceIcon(const std::string &name) const;
+	[[nodiscard]] std::optional<std::filesystem::path> getResourceIcon(const std::string &name) const;
 
 	[[nodiscard]] std::unordered_map<std::string, MultiSound> &getSounds();
 	[[nodiscard]] std::unordered_map<std::string, Upgrade> &getUpgrades();

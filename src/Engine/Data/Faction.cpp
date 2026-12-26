@@ -543,12 +543,12 @@ Vector2u Faction::getPreviewSize() const
 	return this->_previewSize;
 }
 
-std::filesystem::path Faction::getResourceIcon(const std::string &name) const
+std::optional<std::filesystem::path> Faction::getResourceIcon(const std::string &name) const
 {
 	auto it = this->_resourceIcons.find(name);
 
 	if (it == this->_resourceIcons.end())
-		return "assets/gui/spectator/resources/" + name + ".png";
+		return {};
 	return game->modManager.getPath(RESOURCE(this->_base.getName(), it->second.generic_string())).second;
 }
 

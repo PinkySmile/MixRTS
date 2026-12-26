@@ -220,6 +220,7 @@ public:
 	const std::unordered_map<std::string, const GameObject *> &getLoadedObjects() const;
 	const std::unordered_map<std::string, const Upgrade *> &getLoadedUpgrades() const;
 
+	[[nodiscard]] std::pair<const Faction *, std::filesystem::path> getResourceTexture(const std::string &name) const;
 	[[nodiscard]] bool isEnabled() const;
 	[[nodiscard]] bool hasSurrendered() const;
 	[[nodiscard]] const tgui::Texture *getCameoFor(const std::string &name) const;

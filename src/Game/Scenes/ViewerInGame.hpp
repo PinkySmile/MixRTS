@@ -46,13 +46,14 @@ protected:
 
 	void _init();
 	void _orderPanels(const std::vector<tgui::Panel::Ptr> &panels, const tgui::Panel::Ptr &parent);
+	void _displayPowerSupply(const Player *player, const tgui::Panel::Ptr &panel);
 	void _displayQueue(const Player *player, const tgui::Panel::Ptr &panel);
 	void _displayObjects(const Player *player, const tgui::Panel::Ptr &panel);
 	void _displayObjects(const Player *player, const tgui::Panel::Ptr &panel, const std::function<bool (const GameObject *)> &cb);
 	void _displayObjects(const Player *player, const std::unordered_map<std::string, unsigned> &objs, const tgui::Panel::Ptr &panel);
-	void _displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, const std::map<std::string, unsigned> &map);
-	void _displayResources(const Faction &faction, const tgui::Panel::Ptr &panel, std::map<std::string, unsigned> map1, const std::map<std::string, unsigned> &map2);
-	tgui::Texture &_getResourceTexture(const Faction &faction, const std::string &name);
+	void _displayResources(const Player *player, const tgui::Panel::Ptr &panel, const std::map<std::string, unsigned> &map);
+	void _displayResources(const Player *player, const tgui::Panel::Ptr &panel, std::map<std::string, unsigned> map1, const std::map<std::string, unsigned> &map2);
+	tgui::Texture &_getResourceTexture(const Player *player, const std::string &name);
 	void _populateSubPanel(PlayerInfoPanel &panel);
 	PlayerInfoPanel _initSubPanel(const tgui::Panel::Ptr &panel, const Player &player);
 	void _initSubPanels(std::string name);

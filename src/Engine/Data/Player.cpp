@@ -1324,6 +1324,20 @@ const std::unordered_map<std::string, const Upgrade *> & Player::getLoadedUpgrad
 	return this->_loadedUpgrades;
 }
 
+std::pair<const Faction *, std::filesystem::path> Player::getResourceTexture(const std::string &name) const
+{
+	std::optional<std::filesystem::path> path = this->_primaryFaction.getResourceIcon(name);
+
+	if (path)
+		return { &this->_primaryFaction, *path };
+	for (auto &f : this->_factions) {
+		path = f.getResourceIcon(name);
+		if (path)
+			return { &f, *path };
+	}
+	return { nullptr, "assets/gui/spectator/resources/" + name + ".png" };
+}
+
 template<typename T>
 void Player::unlockObject(const std::string &name, const T &object, bool debugTime)
 {
