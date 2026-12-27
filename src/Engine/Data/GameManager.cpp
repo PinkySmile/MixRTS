@@ -1061,6 +1061,13 @@ void GameManager::consumeGeneralEvent(const sf::Event &event)
 	}
 }
 
+tgui::ChildWindow::Ptr GameManager::getDebugWindow()
+{
+	if (!this->_debugPanel)
+		this->_debugPanel = std::make_unique<DebugPanel>(*this);
+	return this->_debugPanel->getWindow();
+}
+
 void GameManager::startInputMatch()
 {
 	this->_input.startMatch();

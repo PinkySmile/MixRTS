@@ -121,6 +121,7 @@ InGame::InGame(GameStartParams params, std::function<void (const std::string &)>
 		break;
 	}
 	this->_captureCrashState();
+	this->_gui.add(game->game->getDebugWindow());
 	this->_gui.add(this->_panel);
 }
 

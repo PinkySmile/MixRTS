@@ -113,6 +113,7 @@ public:
 	const LoadedMap &getLoadedMap() const;
 	void consumeEvent(const sf::Event &event);
 	void consumeGeneralEvent(const sf::Event &event);
+	tgui::ChildWindow::Ptr getDebugWindow();
 	//! Restarts the input clock. Call when the match actually starts.
 	void startInputMatch();
 	//! Milliseconds since startInputMatch().

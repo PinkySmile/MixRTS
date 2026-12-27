@@ -28,6 +28,7 @@ public:
 	[[nodiscard]] bool isVisible() const;
 	//! Puts the window above widgets added after it.
 	void raise();
+	[[nodiscard]] tgui::ChildWindow::Ptr getWindow();
 
 private:
 	struct Page {

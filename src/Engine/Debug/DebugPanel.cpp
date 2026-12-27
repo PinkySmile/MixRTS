@@ -51,14 +51,9 @@ DebugPanel::DebugPanel(GameManager &manager) :
 	this->_tabs->select(this->_pages.size() > 1 ? 0 : this->_perfPage);
 	showSelectedPage();
 	this->_window->setVisible(false);
-	game->gui.add(this->_window);
 }
 
-DebugPanel::~DebugPanel()
-{
-	if (game)
-		game->gui.remove(this->_window);
-}
+DebugPanel::~DebugPanel() = default;
 
 void DebugPanel::toggle()
 {
@@ -76,6 +71,11 @@ void DebugPanel::raise()
 {
 	if (this->_window->isVisible())
 		this->_window->moveToFront();
+}
+
+tgui::ChildWindow::Ptr DebugPanel::getWindow()
+{
+	return this->_window;
 }
 
 DebugPanel::Page &DebugPanel::_addPage(const std::string &name)
