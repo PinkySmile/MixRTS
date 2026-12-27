@@ -22,10 +22,15 @@
 static bool isMouseOverUI(const tgui::Container::Ptr &base = nullptr)
 {
 	Vector2i pos = game->game ? game->game->getMousePosition() : game->screen->getMousePosition();
+	const std::vector<tgui::Widget::Ptr> &widgets =
+		base ? base->getWidgets() :
+		// TODO: Dirty
+		game->gameUi ? game->gameUi->getWidgets() :
+		game->gui.getWidgets();
 
 	pos.x /= guiScale;
 	pos.y /= guiScale;
-	for (const auto &widget : base ? base->getWidgets() : game->gui.getWidgets()) {
+	for (const auto &widget : widgets) {
 		if (!widget->isVisible() || widget->getIgnoreMouseEvents())
 			continue;
 		// Floating windows (debug panel, ...) count fully
@@ -335,7 +340,7 @@ void UI::pushUserType(sol::state &state)
 		ui.UI::playEVA(sound, expireIn, priority, cooldown, args);
 	};
 	type["poll_event"] = [](UI &ui) { ui.UI::pollEvent(); };
-	type["render_above"] = [](UI &ui) { ui.UI::renderAbove(); };
+	type["render_above"] = [](UI &ui) { ui.UI::renderUI(); };
 	type["update_render"] = [](UI &ui) { ui.UI::updateRender(); };
 	type["mouse_on_ui"] = sol::property([](UI &ui) { return ui.UI::isMouseOnUi(); });
 	type["on_cancel"] = [](UI &ui, Vector2i absPos) { ui.UI::onCancel(absPos); };
@@ -740,7 +745,13 @@ void UI::_openEndGameDialog(const std::filesystem::path &path)
 	this->_panel->add(panel);
 }
 
-void UI::renderAbove()
+void UI::renderUI()
+{
+	if (this->ownerState->hasRadar)
+		this->manager->renderMinimap(this->_minimapPos, this->_minimapSize);
+}
+
+void UI::renderCursor()
 {
 	std::optional<CursorAnimation> cursor = this->_getCurrentCursor();
 
@@ -749,23 +760,6 @@ void UI::renderAbove()
 		game->cursorHidden = true;
 	} else
 		game->cursorHidden = false;
-
-	if (this->ownerState->hasRadar) {
-		sf::View oldView = game->screen->getView();
-		tgui::FloatRect newView = game->gui.getView().getRect();
-
-		sf::View radarView{
-			sf::FloatRect{
-				sf::Vector2f{newView.left, newView.top},
-				sf::Vector2f{newView.width, newView.height}
-			}
-		};
-
-		radarView.setViewport(game->game->getScreenViewportSf());
-		game->screen->setView(radarView);
-		this->manager->renderMinimap(this->_minimapPos, this->_minimapSize);
-		game->screen->setView(oldView);
-	}
 }
 
 void UI::updateRender()

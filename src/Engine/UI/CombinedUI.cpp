@@ -146,10 +146,16 @@ void CombinedUI::render()
 		this->_uis[this->_currentUi]->render();
 }
 
-void CombinedUI::renderAbove()
+void CombinedUI::renderUI()
 {
 	if (this->_uis[this->_currentUi])
-		this->_uis[this->_currentUi]->renderAbove();
+		this->_uis[this->_currentUi]->renderUI();
+}
+
+void CombinedUI::renderCursor()
+{
+	if (this->_uis[this->_currentUi])
+		this->_uis[this->_currentUi]->renderCursor();
 	else
 		game->cursorHidden = false;
 }

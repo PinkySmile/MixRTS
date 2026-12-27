@@ -188,7 +188,8 @@ public:
 	void checkWon();
 	void updateRender();
 	void render();
-	void renderAbove();
+	void renderUI();
+	void renderCursor();
 	void handleUiEvents();
 	void setEnabled(bool enabled);
 	HSLColor getColor() const;

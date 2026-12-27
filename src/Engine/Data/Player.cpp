@@ -605,10 +605,16 @@ void Player::render()
 		this->_ui->render();
 }
 
-void Player::renderAbove()
+void Player::renderUI()
 {
 	if (this->_enabled)
-		this->_ui->renderAbove();
+		this->_ui->renderUI();
+}
+
+void Player::renderCursor()
+{
+	if (this->_enabled)
+		this->_ui->renderCursor();
 }
 
 void Player::setEnabled(bool enabled)
@@ -1484,7 +1490,7 @@ void Player::pushUserType(sol::state &state)
 	type["update"] = &Player::update;
 	type["update_render"] = &Player::updateRender;
 	type["render"] = &Player::render;
-	type["render_above"] = &Player::renderAbove;
+	type["render_above"] = &Player::renderUI;
 	type["handle_ui_events"] = &Player::handleUiEvents;
 	type["color"] = sol::property(&Player::getColor);
 	type["mouse_on_ui"] = sol::property(&Player::isMouseOnUi);

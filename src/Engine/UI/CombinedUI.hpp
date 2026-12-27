@@ -29,7 +29,8 @@ public:
 	virtual void update();
 	void updateRender();
 	void render();
-	void renderAbove();
+	void renderUI();
+	void renderCursor();
 	void setEnabled(bool enabled);
 	//! Switches the displayed interface and records a UIChanged action.
 	virtual void setEnabled(size_t index);

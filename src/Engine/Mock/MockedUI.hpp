@@ -28,7 +28,7 @@ public:
 
 	void setEnabled(bool enabled) override;
 	void playEVA(EVASound sound, unsigned expireIn, unsigned priority, unsigned cooldown, const std::string &args = "") override;
-	void renderAbove() override;
+	void renderUI() override;
 	void updateRender() override;
 	void onCancel(Vector2i absPos) override;
 	void tileClicked(Vector2i absPos) override;

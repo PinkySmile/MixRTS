@@ -237,7 +237,8 @@ public:
 	//! Drops cached live-object pointers after a state restore.
 	void onStateRestored();
 	virtual std::optional<Event> pollEvent();
-	virtual void renderAbove();
+	virtual void renderUI();
+	virtual void renderCursor();
 	virtual void updateRender();
 
 	virtual void onCancel(Vector2i absPos);

@@ -123,6 +123,7 @@ InGame::InGame(GameStartParams params, std::function<void (const std::string &)>
 	this->_captureCrashState();
 	this->_gui.add(game->game->getDebugWindow());
 	this->_gui.add(this->_panel);
+	game->gameUi = &this->_gui;
 }
 
 InGame::InGame(GameStartParams params, std::shared_ptr<const SaveStateFile> state, std::function<void (const std::string &)> &cb) :
@@ -159,6 +160,7 @@ InGame::~InGame()
 	this->_panel.reset();
 	this->_gui.removeAllWidgets();
 	game->game.reset();
+	game->gameUi = nullptr;
 }
 
 bool InGame::_recordsReplay() const
@@ -234,6 +236,10 @@ void InGame::render() const
 		{0, 0},
 		{size.x / guiScale, size.y / guiScale}
 	};
+	sf::View viewUi{sf::FloatRect{
+		{0, 0},
+		{size.x / guiScale, size.y / guiScale}
+	}};
 	// TODO: Hardcoded offset for D2K
 	sf::View view{sf::FloatRect{
 		{0, -20.f * guiScale},
@@ -244,40 +250,42 @@ void InGame::render() const
 	sf::FloatRect viewportS = game->game->getScreenViewportSf();
 
 	view.setViewport(viewportS);
+	viewUi.setViewport(viewportS);
 	game->screen->setView(sf::View{view});
 	this->_gui.setAbsoluteView(viewGui);
 	this->_gui.setRelativeViewport(viewportT);
 	game->game->updateRender();
 	game->game->render();
 	this->_gui.draw();
-	game->game->renderAbove();
+	game->screen->setView(viewUi);
+	game->game->renderUI();
 	game->screen->setView(old);
 }
 
 void InGame::renderAbove() const
 {
-	if (this->_tickTimes.empty())
-		return;
+	if (!this->_tickTimes.empty()) {
+		char details[96];
+		auto old = game->screen->getView();
+		Vector2u size = game->screen->getSize();
+		sf::View view{sf::FloatRect{
+			{0, 0},
+			size.to<float>()
+		}};
+		float avg = 0;
+		float w = 0;
 
-	char details[96];
-	auto old = game->screen->getView();
-	Vector2u size = game->screen->getSize();
-	sf::View view{sf::FloatRect{
-		{0, 0},
-		size.to<float>()
-	}};
-	float avg = 0;
-	float w = 0;
-
-	for (auto tick : this->_tickTimes) {
-		avg += tick;
-		w = std::max(w, tick);
+		for (auto tick : this->_tickTimes) {
+			avg += tick;
+			w = std::max(w, tick);
+		}
+		avg /= this->_tickTimes.size();
+		snprintf(details, sizeof(details), "%.zuTPS (l%.2fms a%.2fms w%.2fms)", this->_tickTimestamp.size(), 1000 * this->_tickTimes.back(), 1000 * avg, 1000 * w);
+		game->screen->setView(view);
+		game->screen->displayElement(sf::String(details), {0, size.y - 35.f}, size.x, Screen::ALIGN_LEFT);
+		game->screen->setView(old);
 	}
-	avg /= this->_tickTimes.size();
-	snprintf(details, sizeof(details), "%.zuTPS (l%.2fms a%.2fms w%.2fms)", this->_tickTimestamp.size(), 1000 * this->_tickTimes.back(), 1000 * avg, 1000 * w);
-	game->screen->setView(view);
-	game->screen->displayElement(sf::String(details), {0, size.y - 35.f}, size.x, Screen::ALIGN_LEFT);
-	game->screen->setView(old);
+	game->game->renderCursor();
 }
 
 void InGame::_publishCrashAnchor()

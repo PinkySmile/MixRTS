@@ -716,12 +716,12 @@ void GameManager::render()
 	game->screen->setView(old);
 }
 
-void GameManager::renderAbove()
+void GameManager::renderUI()
 {
 	PROFILE_SCOPE("renderAbove");
 	if (this->debugOptions.showPlayerOverlays)
 		for (auto &player : this->_players)
-			player.renderAbove();
+			player.renderUI();
 	if (this->debugOptions.gridView != 255) {
 		sf::View old = game->screen->getView();
 		sf::View v = this->makeScreenView();
@@ -733,6 +733,14 @@ void GameManager::renderAbove()
 	}
 	PROFILE_SCOPE("debugScreen");
 	this->_debugOverlay->renderScreen();
+}
+
+void GameManager::renderCursor()
+{
+	PROFILE_SCOPE("renderCursor");
+	if (this->debugOptions.showPlayerOverlays)
+		for (auto &player : this->_players)
+			player.renderCursor();
 }
 
 size_t GameManager::getGridViewCount() const
@@ -2380,7 +2388,7 @@ void GameManager::pushUserType(sol::state &state)
 	type["update"] = &GameManager::update;
 	type["update_render"] = &GameManager::updateRender;
 	type["render"] = &GameManager::render;
-	type["render_above"] = &GameManager::renderAbove;
+	type["render_above"] = &GameManager::renderUI;
 	type["paused"] = sol::property(&GameManager::setPaused);
 	type["render_minimap"] = &GameManager::renderMinimap;
 	type["get_object_by_id"] = &GameManager::getObjectById;

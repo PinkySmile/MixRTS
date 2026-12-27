@@ -77,6 +77,7 @@ struct MYDLL_API Game {
 	std::string lastIp = "127.0.0.1";
 	unsigned short lastPort = 0;
 	std::unique_ptr<ScreenImpl> screen;
+	tgui::Gui *gameUi = nullptr;
 	tgui::Gui gui;
 	TextureManagerImpl textureMgr;
 	SoundManagerImpl soundMgr;

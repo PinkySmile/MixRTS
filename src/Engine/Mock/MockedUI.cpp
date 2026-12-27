@@ -31,9 +31,9 @@ void MockedUI::playEVA(EVASound sound, unsigned expireIn, unsigned priority, uns
 	this->_wrapped->playEVA(sound, expireIn, priority, cooldown, args);
 }
 
-void MockedUI::renderAbove()
+void MockedUI::renderUI()
 {
-	this->_wrapped->renderAbove();
+	this->_wrapped->renderUI();
 }
 
 void MockedUI::updateRender()

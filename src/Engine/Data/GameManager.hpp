@@ -98,7 +98,8 @@ public:
 	void update();
 	void updateRender();
 	void render();
-	void renderAbove();
+	void renderUI();
+	void renderCursor();
 	void setPaused(bool paused = true);
 	void renderMinimap(Vector2f pos, Vector2u size);
 	std::vector<Player> &getPlayers();

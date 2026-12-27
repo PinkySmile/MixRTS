@@ -65,10 +65,10 @@ std::optional<UI::Event> LuaUI::pollEvent()
 	return event;
 }
 
-void LuaUI::renderAbove()
+void LuaUI::renderUI()
 {
 	if (!callLuaFunc(this->_table["render_above"]))
-		UI::renderAbove();
+		UI::renderUI();
 }
 
 void LuaUI::updateRender()
