@@ -1341,7 +1341,13 @@ std::pair<const Faction *, std::filesystem::path> Player::getResourceTexture(con
 		if (path)
 			return { &f, *path };
 	}
-	return { nullptr, "assets/gui/spectator/resources/" + name + ".png" };
+
+	std::string p = "assets/gui/spectator/resources/" + name + ".png";
+
+	for (char &c : p)
+		if (c == ':')
+			c = '_';
+	return { nullptr, p };
 }
 
 template<typename T>
