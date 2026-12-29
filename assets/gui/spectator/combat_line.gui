@@ -166,7 +166,7 @@ Panel.LostValue {
     }
 }
 
-Panel.KilledValue {
+Panel.KillValue {
     Position = (510, 0);
     Size = (140, 20);
 
