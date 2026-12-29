@@ -41,3 +41,4 @@ cd "$OUTPUT"
 zip -r ../mixrts.zip *
 cd -
 rm -rf "$OUTPUT"
+zip mixrts-windows-dbg-syms.zip $(find "$BUILD_DIR" -name "*.debug")

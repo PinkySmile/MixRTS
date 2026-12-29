@@ -69,3 +69,4 @@ done
 rm -f mixrts.AppImage
 ARCH=x86_64 appimagetool "$OUTPUT" mixrts.AppImage || exit
 rm -rf "$OUTPUT"
+zip mixrts-linux-dbg-syms.zip $(find "$BUILD_DIR" -name "*.debug")

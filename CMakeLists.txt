@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 4.1)
-project(MixRTS)
+project(MixRTS CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 
+message("${CMAKE_OBJCOPY} ${CMAKE_STRIP}")
 add_compile_definitions(_USE_MATH_DEFINES)
 
 if (CMAKE_SYSTEM_NAME STREQUAL Emscripten)
@@ -200,40 +201,34 @@ function (_attach_release_debug_split target_name)
 		return()
 	endif()
 
-	if (MINGW)
-		set(_tool_prefix "")
-		if (CMAKE_C_COMPILER_TARGET)
-			set(_tool_prefix "${CMAKE_C_COMPILER_TARGET}-")
-		endif()
-
-		find_program(MINGW_OBJCOPY NAMES "${_tool_prefix}objcopy" objcopy REQUIRED)
-		find_program(MINGW_STRIP NAMES "${_tool_prefix}strip" strip REQUIRED)
-
-		target_compile_options("${target_name}" PRIVATE -O2 -g)
-
-		add_custom_command(TARGET "${target_name}" POST_BUILD
-			COMMAND "${MINGW_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:${target_name}>" "$<TARGET_FILE:${target_name}>.debug"
-			COMMAND "${MINGW_STRIP}" --strip-unneeded "$<TARGET_FILE:${target_name}>"
-			COMMAND "${MINGW_OBJCOPY}" --add-gnu-debuglink="$<TARGET_FILE:${target_name}>.debug" "$<TARGET_FILE:${target_name}>"
-			VERBATIM
-		)
-	elseif (UNIX AND NOT APPLE)
-		find_program(LINUX_OBJCOPY objcopy REQUIRED)
-		find_program(LINUX_STRIP strip REQUIRED)
-
-		target_compile_options("${target_name}" PRIVATE -O2 -g)
-		target_link_options("${target_name}" PRIVATE -Wl,--build-id)
-
-		add_custom_command(TARGET "${target_name}" POST_BUILD
-			COMMAND "${LINUX_OBJCOPY}" --only-keep-debug "$<TARGET_FILE:${target_name}>" "$<TARGET_FILE:${target_name}>.debug"
-			COMMAND "${LINUX_STRIP}" --strip-unneeded "$<TARGET_FILE:${target_name}>"
-			COMMAND "${LINUX_OBJCOPY}" --add-gnu-debuglink="$<TARGET_FILE:${target_name}>.debug" "$<TARGET_FILE:${target_name}>"
-			VERBATIM
-		)
-	else()
-		# Fallback: no debug info or sidecar stripping
+	if (NOT MINGW AND NOT (UNIX AND NOT APPLE))
 		target_compile_options("${target_name}" PRIVATE -O2)
+		return()
 	endif()
+
+	if (NOT CMAKE_OBJCOPY OR NOT CMAKE_STRIP)
+		message(WARNING "_attach_release_debug_split: CMAKE_OBJCOPY or CMAKE_STRIP not found; skipping split debug for ${target_name}")
+		return()
+	endif()
+
+	target_compile_options("${target_name}" PRIVATE -O2 -g)
+	target_link_options("${target_name}" PRIVATE -Wl,--build-id)
+
+	set(target_file "$<TARGET_FILE:${target_name}>")
+	set(debug_file "${target_file}.debug")
+
+	add_custom_command(
+		TARGET "${target_name}" POST_BUILD
+		COMMAND "${CMAKE_COMMAND}" -E rm -f "${debug_file}"
+		COMMAND "${CMAKE_OBJCOPY}" --only-keep-debug "${target_file}" "${debug_file}"
+		COMMAND "${CMAKE_STRIP}" --strip-unneeded "${target_file}"
+		COMMAND "${CMAKE_OBJCOPY}" "--add-gnu-debuglink=${debug_file}" "${target_file}"
+		VERBATIM
+	)
+	set_property(
+		TARGET "${target_name}" APPEND PROPERTY
+		ADDITIONAL_CLEAN_FILES "${debug_file}"
+	)
 endfunction()
 
 macro (add_executable name)
@@ -241,12 +236,19 @@ macro (add_executable name)
 	_attach_release_debug_split(${name})
 endmacro()
 
-macro (add_library name)
-	_add_library(${name} ${ARGN})
-	get_target_property(_target_type ${name} TYPE)
-	if (NOT _target_type STREQUAL "INTERFACE_LIBRARY")
-		_attach_release_debug_split(${name})
-	endif ()
+macro(add_library name)
+	_add_library("${name}" ${ARGN})
+
+	# Skip keyword-led forms that do not create a normal buildable target in this scope
+	if(NOT "${name}" MATCHES "^(ALIAS|IMPORTED|INTERFACE|OBJECT)$" AND TARGET "${name}")
+		get_target_property(_aliased "${name}" ALIASED_TARGET)
+		get_target_property(_imported "${name}" IMPORTED)
+		get_target_property(_target_type "${name}" TYPE)
+
+		if(NOT _aliased AND NOT _imported AND _target_type MATCHES "^(SHARED_LIBRARY|MODULE_LIBRARY|EXECUTABLE)$")
+			_attach_release_debug_split("${name}")
+		endif()
+	endif()
 endmacro()
 
 set(MIXRTS_CORE_SOURCES
@@ -477,7 +479,6 @@ add_executable(
 	src/Game/Scenes/ViewerInGame.hpp
 )
 target_link_libraries(MixRTS MixRTS_Core)
-add_custom_command(TARGET MixRTS POST_BUILD COMMAND cmake -E copy_directory_if_different "${CMAKE_SOURCE_DIR}/assets" "${CMAKE_BINARY_DIR}/assets")
 
 if (NOT NO_TEST)
 	# The engine again, but built with MOCK defined (the mocked Screen,
@@ -594,3 +595,35 @@ if (WIN32)
 		$<TARGET_FILE_DIR:MixRTS>
 	)
 endif()
+
+
+set(ASSETS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+message(STATUS "Scanning ${ASSETS_SOURCE_DIR}")
+file(GLOB_RECURSE COMMON_ASSET_FILES CONFIGURE_DEPENDS
+	"${ASSETS_SOURCE_DIR}/*.png"
+	"${ASSETS_SOURCE_DIR}/*.ogg"
+	"${ASSETS_SOURCE_DIR}/*.json"
+	"${ASSETS_SOURCE_DIR}/*.gui"
+	"${ASSETS_SOURCE_DIR}/*.ttf"
+)
+
+set(COPIED_FILES "")
+message(STATUS "Install in ${CMAKE_CURRENT_BINARY_DIR}")
+foreach(COMMON_ASSET_PATH ${COMMON_ASSET_FILES})
+	get_filename_component(FILE_NAME ${COMMON_ASSET_PATH} NAME)
+	cmake_path(RELATIVE_PATH COMMON_ASSET_PATH BASE_DIRECTORY ${ASSETS_SOURCE_DIR} OUTPUT_VARIABLE COMMON_ASSET_PATH_REL)
+
+	add_custom_command(
+		OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${COMMON_ASSET_PATH_REL}"
+		COMMAND ${CMAKE_COMMAND} -E copy "${COMMON_ASSET_PATH}" "${CMAKE_CURRENT_BINARY_DIR}/${COMMON_ASSET_PATH_REL}"
+		DEPENDS "${COMMON_ASSET_PATH}"
+		COMMENT "Copy Common:${COMMON_ASSET_PATH_REL}"
+	)
+	list(APPEND COPIED_FILES "${CMAKE_CURRENT_BINARY_DIR}/${COMMON_ASSET_PATH_REL}")
+endforeach()
+add_custom_target(common_assets ALL DEPENDS ${COPIED_FILES})
+
+add_dependencies(MixRTS common_assets)
+if (NOT NO_TEST)
+	add_dependencies(MixRTS-tests common_assets)
+endif ()
