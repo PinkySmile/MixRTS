@@ -206,14 +206,11 @@ void ReplayInGame::update()
 
 void ReplayInGame::consumeEvent(const sf::Event &event)
 {
-	if (!this->_following()) {
+	if (this->_following()) {
+		game->game->consumeGeneralEvent(event);
+		this->_crashStateDirty = true;
+	} else
 		ViewerInGame::consumeEvent(event);
-		return;
-	}
-	game->game->consumeGeneralEvent(event);
-	if (event.is<sf::Event::FocusLost>() || event.is<sf::Event::FocusGained>())
-		game->game->consumeEvent(event);
-	this->_crashStateDirty = true;
 }
 
 ReplayInGame *ReplayInGame::create(SceneArguments *args)

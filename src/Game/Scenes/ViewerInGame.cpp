@@ -575,3 +575,10 @@ void ViewerInGame::renderAbove() const
 	game->cursorHidden = false;
 }
 
+void ViewerInGame::consumeEvent(const sf::Event &event)
+{
+	if (event.is<sf::Event::FocusLost>())
+		return;
+	InGame::consumeEvent(event);
+}
+

@@ -611,6 +611,15 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 			}
 		if (obj)
 			this->manager->centerCameraOn(*obj);
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::P && !ctrl && !shift && !alt && !meta) {
+		for (const GameObject *s : this->state->selectedObjects)
+			if (auto &gq = s->getGivenQueue())
+				if (canPromotePrimary(*this->ownerState, s, *gq))
+					this->_eventQueue.emplace_back(SetPrimaryEvent{s->index});
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::Escape && !ctrl && !shift && !alt && !meta) {
+		game->paused = true;
 	}
 }
 

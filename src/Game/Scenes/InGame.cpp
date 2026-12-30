@@ -510,6 +510,10 @@ void InGame::consumeEvent(const sf::Event &event)
 {
 	if (this->_controlsUi)
 		this->_gui.handleEvent(event);
+	if (event.is<sf::Event::FocusLost>()) {
+		game->paused = true;
+		return;
+	}
 	game->game->consumeEvent(event);
 	game->game->consumeGeneralEvent(event);
 	this->_crashStateDirty = true;

@@ -82,6 +82,7 @@ GameManager::GameManager(const std::vector<Faction> &factions, size_t nbPlayers,
 	this->_debugOverlay = std::make_unique<DebugOverlay>(*this);
 	this->_registry.build(this->_factions);
 	this->_aliasRegistrySources();
+	game->paused = false;
 }
 
 GameManager::~GameManager()
@@ -1001,10 +1002,6 @@ void GameManager::consumeEvent(const Event &event)
 {
 	PROFILE_SCOPE("manager");
 	this->_input.handle(event);
-	if (event.is<sf::Event::FocusLost>()) {
-		game->paused = true;
-		return;
-	}
 	this->_dispatchEvent(event);
 }
 

@@ -69,6 +69,7 @@ public:
 
 	void update() override;
 	void renderAbove() const override;
+	void consumeEvent(const sf::Event &event) override;
 };
 
 
