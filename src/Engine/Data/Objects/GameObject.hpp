@@ -665,6 +665,7 @@ public:
 	void keepMoving(unsigned duration);
 	void keepMovingAndDie();
 	void pushOrder(const Order &order);
+	void scatter();
 	//! 0: object copied from a faction template. Subclasses use other values.
 	[[nodiscard]] virtual uint8_t getStateKind() const { return 0; }
 	virtual void saveState(StateSaveContext &ctx) const;

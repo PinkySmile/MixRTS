@@ -991,6 +991,20 @@ void Player::_handleUiEvent(const UI::SurrenderEvent &event)
 		this->parent.finished = true;
 }
 
+void Player::_handleUiEvent(const UI::ScatterEvent &event)
+{
+	for (unsigned i : event.indices) {
+		GameObject *obj = this->parent.getObjectById(i);
+
+		if (obj->isSelfDestructing())
+			continue;
+		obj->clearOrders();
+		obj->scatter();
+		if (this->_enabled)
+			obj->playDoSound();
+	}
+}
+
 void Player::handleUiEvents()
 {
 	size_t count = 0;

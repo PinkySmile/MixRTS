@@ -195,6 +195,10 @@ public:
 		bool left;
 	};
 
+	struct ScatterEvent {
+		std::vector<unsigned> indices;
+	};
+
 	typedef std::variant<
 		StartBuildEvent,
 		PlaceBuildEvent,
@@ -210,7 +214,8 @@ public:
 		StopEvent,
 		OpenQueueEvent,
 		CloseQueueEvent,
-		SurrenderEvent
+		SurrenderEvent,
+		ScatterEvent
 	> Event;
 
 	UIState *state;

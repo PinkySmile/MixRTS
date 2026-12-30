@@ -256,32 +256,33 @@ public:
 };
 
 enum ActionId : uint8_t {
-	ACT_START_BUILD = 0,
-	ACT_PLACE_BUILD = 1,
-	ACT_CANCEL_BUILD = 2,
-	ACT_DEPLOY = 3,
-	ACT_MOVE = 4,
-	ACT_HARVEST = 5,
-	ACT_DUMP = 6,
-	ACT_SET_PRIMARY = 7,
-	ACT_REPAIR = 8,
-	ACT_SELL = 9,
-	ACT_ATTACK = 10,
-	ACT_STOP = 11,
-	ACT_OPEN_QUEUE = 12,
-	ACT_CLOSE_QUEUE = 13,
-	ACT_SURRENDERED = 14,
-	ACT_SCREEN = 200,
-	ACT_SETTINGS = 201,
-	ACT_UI = 202,
-	ACT_KEY_PRESSED = 203,
-	ACT_KEY_RELEASED = 204,
-	ACT_MOUSE_PRESSED = 205,
-	ACT_MOUSE_RELEASED = 206,
-	ACT_MOUSE_WHEEL = 207,
-	ACT_PAD_PRESSED = 208,
-	ACT_PAD_RELEASED = 209,
-	ACT_PAD_AXIS = 210,
+	/* 0   */ ACT_START_BUILD,
+	/* 1   */ ACT_PLACE_BUILD,
+	/* 2   */ ACT_CANCEL_BUILD,
+	/* 3   */ ACT_DEPLOY,
+	/* 4   */ ACT_MOVE,
+	/* 5   */ ACT_HARVEST,
+	/* 6   */ ACT_DUMP,
+	/* 7   */ ACT_SET_PRIMARY,
+	/* 8   */ ACT_REPAIR,
+	/* 9   */ ACT_SELL,
+	/* 10  */ ACT_ATTACK,
+	/* 11  */ ACT_STOP,
+	/* 12  */ ACT_OPEN_QUEUE,
+	/* 13  */ ACT_CLOSE_QUEUE,
+	/* 14  */ ACT_SURRENDERED,
+	/* 15  */ ACT_SCATTER,
+	/* 200 */ ACT_SCREEN = 200,
+	/* 201 */ ACT_SETTINGS,
+	/* 202 */ ACT_UI,
+	/* 203 */ ACT_KEY_PRESSED,
+	/* 204 */ ACT_KEY_RELEASED,
+	/* 205 */ ACT_MOUSE_PRESSED,
+	/* 206 */ ACT_MOUSE_RELEASED,
+	/* 207 */ ACT_MOUSE_WHEEL,
+	/* 208 */ ACT_PAD_PRESSED,
+	/* 209 */ ACT_PAD_RELEASED,
+	/* 210 */ ACT_PAD_AXIS,
 };
 
 void writeReplayAction(BinaryWriter &out, const ReplayAction &action)
@@ -341,6 +342,9 @@ void writeReplayAction(BinaryWriter &out, const ReplayAction &action)
 		} else if constexpr (std::is_same_v<T, UI::SurrenderEvent>) {
 			out.u8(ACT_SURRENDERED);
 			out.u8(arg.left);
+		} else if constexpr (std::is_same_v<T, UI::ScatterEvent>) {
+			out.u8(ACT_SCATTER);
+			out.indices(arg.indices);
 		} else if constexpr (std::is_same_v<T, ScreenSizeChanged>) {
 			out.u8(ACT_SCREEN);
 			out.vec2s(arg.size);
@@ -445,6 +449,8 @@ ReplayAction readReplayAction(BinaryReader &in)
 		return UI::CloseQueueEvent{in.str()};
 	case ACT_SURRENDERED:
 		return UI::SurrenderEvent{static_cast<bool>(in.u8())};
+	case ACT_SCATTER:
+		return UI::ScatterEvent{in.indices()};
 	case ACT_SCREEN:
 		return ScreenSizeChanged{in.vec2s()};
 	case ACT_SETTINGS:
@@ -1122,6 +1128,8 @@ std::string ReplayData::tickActionToString(const ReplayAction &action)
 			return "CloseQueueEvent(queue=" + quoted(arg.queue) + ")";
 		else if constexpr (std::is_same_v<T, UI::SurrenderEvent>)
 			return "SurrenderEvent(left=" + std::string(arg.left ? "true" : "false") + ")";
+		else if constexpr (std::is_same_v<T, UI::ScatterEvent>)
+			return "ScatterEvent(indices=" + indices(arg.indices) + ")";
 		else if constexpr (std::is_same_v<T, ScreenSizeChanged>)
 			return "ScreenSizeChanged(size=" + vec2(arg.size) + ")";
 		else if constexpr (std::is_same_v<T, SettingsChanged>)

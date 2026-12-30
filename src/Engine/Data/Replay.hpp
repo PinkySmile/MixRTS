@@ -105,6 +105,7 @@ using ReplayAction = std::variant<
 	UI::OpenQueueEvent,
 	UI::CloseQueueEvent,
 	UI::SurrenderEvent,
+	UI::ScatterEvent,
 	ScreenSizeChanged,
 	SettingsChanged,
 	UIChanged,

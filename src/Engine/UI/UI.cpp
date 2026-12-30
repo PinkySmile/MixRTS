@@ -630,6 +630,15 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 		sum.x /= this->state->selectedObjects.size();
 		sum.y /= this->state->selectedObjects.size();
 		this->manager->centerCameraOn(sum);
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::X && !ctrl && !shift && !alt && !meta) {
+		ScatterEvent event;
+
+		for (const GameObject *s : this->state->selectedObjects)
+			if (s->canMove())
+				event.indices.push_back(s->index);
+		if (!event.indices.empty())
+			this->_eventQueue.emplace_back(event);
 	}
 }
 

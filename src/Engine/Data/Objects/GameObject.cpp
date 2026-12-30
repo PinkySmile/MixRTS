@@ -4124,8 +4124,6 @@ void GameObject::deploy()
 	}
 	if (this->_selfDestruct)
 		this->_orderQueue.emplace_back(SelfDestructOrder{});
-	if (this->_doSound)
-		this->_doSound->play(this->_position + this->_size / 2);
 }
 
 bool GameObject::canDeploy() const
@@ -4978,6 +4976,25 @@ void GameObject::disposeOf()
 void GameObject::pushOrder(const Order &order)
 {
 	this->_orderQueue.push_back(order);
+}
+
+void GameObject::scatter()
+{
+	Vector2f offsets[] = {
+		{ -32, -32 },
+		{   0, -32 },
+		{  32, -32 },
+		{ -32,   0 },
+		{  32,   0 },
+		{ -32,  32 },
+		{   0,  32 },
+		{  32,  32 }
+	};
+
+	this->moveTo(
+		this->_position + offsets[random_distrib(game->gameRandom, 0, std::size(offsets))],
+		MOVEREASON_MOVE_COMMAND
+	);
 }
 
 void GameObject::keepMoving(unsigned duration)

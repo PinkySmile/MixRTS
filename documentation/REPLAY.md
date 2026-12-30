@@ -305,6 +305,14 @@ Commands one or more units to cancel their current orders.
 | --- | --- |
 | `Array<Uint32>` | Indices of all units receiving the order |
 
+### ScatterEvent
+
+Commands one or more units to scatter.
+
+| Type | Description |
+| --- | --- |
+| `Array<Uint32>` | Indices of all units receiving the order |
+
 ## 5.3. Object Management Actions
 
 ### SetPrimaryEvent
@@ -417,6 +425,7 @@ The action identifier determines how the remaining data must be interpreted.
 | 12 | `OpenQueueEvent` | The player opened a queue menu. |
 | 13 | `CloseQueueEvent` | The player closed a queue menu. |
 | 14 | `SurrenderEvent` | The player surrendered. |
+| 15 | `ScatterEvent` | The player commanded units to scatter |
 | 200 | `ScreenSizeChanged` | The player's screen resolution changed. |
 | 201 | `SettingsChanged` | The player modified their settings. |
 | 202 | `UIChanged` | The player changed the currently displayed interface. |

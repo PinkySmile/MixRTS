@@ -262,6 +262,7 @@ private:
 	void _handleUiEvent(const UI::OpenQueueEvent &event);
 	void _handleUiEvent(const UI::CloseQueueEvent &event);
 	void _handleUiEvent(const UI::SurrenderEvent &event);
+	void _handleUiEvent(const UI::ScatterEvent &event);
 
 	void _updateQueue(PlayerQueueEntry &entry);
 	void _updateSingleQueue(PlayerQueueEntry &entry);
