@@ -579,14 +579,15 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 		else
 			this->_selectControlGroup(groupId);
 	// TODO: Hardcoded key
-	} else if (key == sf::Keyboard::Key::E && !ctrl && !shift && !alt && !meta) {
+	} else if (key == sf::Keyboard::Key::E && !ctrl && !alt && !meta) {
 		sf::FloatRect rect = this->manager->getCameraViewport();
 
 		this->_objectBuffer.clear();
 		this->manager->getObjectsInArea(rect.position, rect.size, this->_objectBuffer, true, [this](const GameObject *obj){
 			return this->owner->state.index == obj->owner->state.index && obj->canMove();
 		});
-		this->state->selectedObjects.clear();
+		if (!shift)
+			this->state->selectedObjects.clear();
 		for (const GameObject *obj : this->_objectBuffer)
 			this->state->selectedObjects.emplace(obj);
 		if (!this->state->selectedObjects.empty())
@@ -620,6 +621,15 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 	// TODO: Hardcoded key
 	} else if (key == sf::Keyboard::Key::Escape && !ctrl && !shift && !alt && !meta) {
 		game->paused = true;
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::Home && !ctrl && !shift && !alt && !meta) {
+		Vector2f sum = {0, 0};
+
+		for (const GameObject *s : this->state->selectedObjects)
+			sum += s->getMiddle();
+		sum.x /= this->state->selectedObjects.size();
+		sum.y /= this->state->selectedObjects.size();
+		this->manager->centerCameraOn(sum);
 	}
 }
 
