@@ -64,6 +64,12 @@ namespace Netplay
 		void timeSync(size_t playerIndex, int64_t diffUs, uint32_t tick) override;
 		void reportChecksum(uint32_t tick, uint64_t checksum) override;
 		void quit(uint32_t lastTick) override;
+		[[nodiscard]] std::optional<DelayChange> pendingDelayChange() const override;
+		void noteConfirmedTick(uint32_t tick) override;
+		void markDelayApplied() override;
+		//! Tests override the measured RTT so a delay change can be forced.
+		void forceRtt(uint32_t rttMs);
+		void clearForcedRtt();
 
 		struct LinkStatus {
 			size_t playerIndex = 0;
@@ -109,6 +115,7 @@ namespace Netplay
 			sf::Clock idle;
 			int pongs = 0;
 			uint32_t worstRtt = 0;
+			std::deque<uint32_t> rttWindow;
 			bool haveDelay = false;
 			uint32_t reportedRtt = 0;
 			bool quit = false;
@@ -152,6 +159,13 @@ namespace Netplay
 		void _beginMeasure();
 		void _finishMeasure();
 		void _tryRun();
+		[[nodiscard]] uint32_t _delayFromRtt(uint32_t maxRtt) const;
+		[[nodiscard]] uint32_t _matchRtt() const;
+		void _refreshLocalWorst();
+		void _noteRunningRtt(Peer &peer, uint32_t rtt);
+		void _gossipDelay();
+		void _adoptDelayChange(uint32_t changeTick, uint32_t nextDelay);
+		void _considerDelay();
 		void _checkReady();
 		void _abort(const std::string &reason);
 		void _markLeft(Peer &peer);
@@ -188,10 +202,20 @@ namespace Netplay
 		uint32_t _localWorst = 0;
 		uint32_t _delayTicks = 0;
 		uint32_t _nextLocal = 1;
+		uint32_t _confirmedTick = 0;
+		uint32_t _holdTarget = 0;
+		uint32_t _changeTick = 0;
+		uint32_t _pendingDelay = 0;
+		uint32_t _forcedRtt = 0;
+		bool _holding = false;
+		bool _cooling = false;
+		bool _forcingRtt = false;
 		sf::Clock _measureClock;
 		sf::Clock _keepalive;
 		sf::Clock _readyClock;
 		sf::Clock _delayClock;
+		sf::Clock _holdClock;
+		sf::Clock _coolClock;
 		sf::Clock _quitClock;
 		sf::Clock _quitResend;
 		bool _lingerFinished = false;

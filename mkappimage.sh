@@ -10,18 +10,18 @@ if [ -z "$OUTPUT" ]; then
 fi
 
 cmake --build "$BUILD_DIR" --target MixRTS -- -j $(nproc) || exit
-mkdir -p "$OUTPUT/usr/bin" "$OUTPUT/usr/lib" "$OUTPUT/usr/share/mixrts" "$OUTPUT/usr/share/applications" "$OUTPUT/usr/share/icons/hicolor/64x64/apps" "$OUTPUT/usr/share/metainfo"
-cp "$BUILD_DIR/MixRTS" "$OUTPUT/usr/bin"
-cp "$BUILD_DIR/libMixRTS_Core.so" "$OUTPUT/usr/lib"
+mkdir -p "$OUTPUT/usr/bin" "$OUTPUT/usr/lib" "$OUTPUT/usr/share/mixrts" "$OUTPUT/usr/share/applications" "$OUTPUT/usr/share/icons/hicolor/64x64/apps" "$OUTPUT/usr/share/metainfo" || exit
+cp "$BUILD_DIR/MixRTS" "$OUTPUT/usr/bin" || exit
+cp "$BUILD_DIR/libMixRTS_Core.so" "$OUTPUT/usr/lib" || exit
 
-cp -r assets "$OUTPUT/usr/share/mixrts"
-cp -r "$BUILD_DIR/mods" "$OUTPUT/usr/share/mixrts"
+cp -r assets "$OUTPUT/usr/share/mixrts" || exit
+cp -r "$BUILD_DIR/mods" "$OUTPUT/usr/share/mixrts" || exit
 rm -rf "$OUTPUT/usr/share/mixrts/mods/"*/*.cmake
 rm -rf "$OUTPUT/usr/share/mixrts/mods/"*/Makefile
 rm -rf "$OUTPUT/usr/share/mixrts/mods/"*/CMakeFiles
 rm -rf "$OUTPUT/usr/share/mixrts/mods/"*/*.so
 
-cp assets/icon.png "$OUTPUT/usr/share/icons/hicolor/64x64/apps/mixrts.png"
+cp assets/icon.png "$OUTPUT/usr/share/icons/hicolor/64x64/apps/mixrts.png" || exit
 echo "[Desktop Entry]
 Type=Application
 Name=MixRTS
@@ -56,18 +56,19 @@ exec "$HERE"/usr/bin/MixRTS "$@"' > "$OUTPUT/AppRun"
 #		<id>mixrts.desktop</id>
 #	</provides>
 #</component>' > "$OUTPUT/usr/share/metainfo/mixrts.appdata.xml"
-chmod +x "$OUTPUT/AppRun"
-ln -s usr/share/icons/hicolor/64x64/apps/mixrts.png "$OUTPUT/.DirIcon"
-ln -s usr/share/icons/hicolor/64x64/apps/mixrts.png "$OUTPUT/mixrts.png"
-ln -s usr/share/applications/mixrts.desktop "$OUTPUT/mixrts.desktop"
+chmod +x "$OUTPUT/AppRun" || exit
+ln -s usr/share/icons/hicolor/64x64/apps/mixrts.png "$OUTPUT/.DirIcon" || exit
+ln -s usr/share/icons/hicolor/64x64/apps/mixrts.png "$OUTPUT/mixrts.png" || exit
+ln -s usr/share/applications/mixrts.desktop "$OUTPUT/mixrts.desktop" || exit
 
 (ldd "$OUTPUT/usr/bin/MixRTS"; ldd "$OUTPUT/usr/lib/libMixRTS_Core.so") | tail -n +2 | sort | tail -n +2 | cut -d '>' -f 2 | cut -d '(' -f 1 | cut -d ' ' -f 2 | sort | uniq | while read line; do
 	if ! [ -z "$line" ] && printf %s "$line" | grep -v libMixRTS_Core.so; then
 		cat "$line" > "$OUTPUT/usr/lib/$(basename "$line")"
 	fi
-done
+done || exit
 rm -f mixrts.AppImage
 rm -f mixrts-linux-dbg-syms.zip
 ARCH=x86_64 appimagetool "$OUTPUT" mixrts.AppImage || exit
 rm -rf "$OUTPUT"
 zip mixrts-linux-dbg-syms.zip $(find "$BUILD_DIR" -name "*.debug")
+exit 0

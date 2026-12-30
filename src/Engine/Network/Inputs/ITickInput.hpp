@@ -29,6 +29,21 @@ namespace Netplay
 		virtual void topUp()
 		{
 		}
+		//! Input delay used by a delay buffer. Other sources ignore it.
+		virtual void setDelay(uint32_t delay)
+		{
+			(void)delay;
+		}
+		//! The next `ticks` updates repeat the current input and do not sample a new one.
+		virtual void beginRepeat(uint32_t ticks)
+		{
+			(void)ticks;
+		}
+		//! Inputs that can be consumed without waiting. Used before a delay decrease.
+		[[nodiscard]] virtual size_t availableTicks()
+		{
+			return this->hasInputs() ? 1 : 0;
+		}
 	};
 }
 

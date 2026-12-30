@@ -27,15 +27,21 @@ namespace ProtoGame
 		return std::string("GAME_READY seen=") + (this->seenYours ? "1" : "0");
 	}
 
-	PacketDelay::PacketDelay(uint32_t worstRttMs) :
+	PacketDelay::PacketDelay(uint32_t worstRttMs, uint32_t changeTick, uint32_t nextDelay) :
 		opcode(OPCODE_DELAY),
-		worstRttMs(worstRttMs)
+		worstRttMs(worstRttMs),
+		changeTick(changeTick),
+		nextDelay(nextDelay)
 	{
 	}
 
 	std::string PacketDelay::toString() const
 	{
-		return "DELAY rtt=" + std::to_string(this->worstRttMs) + "ms";
+		std::string text = "DELAY rtt=" + std::to_string(this->worstRttMs) + "ms";
+
+		if (this->changeTick != 0)
+			text += " change=" + std::to_string(this->nextDelay) + "@" + std::to_string(this->changeTick);
+		return text;
 	}
 
 	std::string PacketGameInput::toString() const

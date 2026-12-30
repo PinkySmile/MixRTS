@@ -110,6 +110,8 @@ namespace Netplay
 
 		void _consume(RollbackData &data, size_t player);
 		bool _apply(RollbackData &data);
+		void _applyDelayChange();
+		[[nodiscard]] bool _delayChangeReady();
 		bool _checkPredictedInputs();
 		bool _blocked() const;
 		void _logConfirmed();
@@ -132,6 +134,7 @@ namespace Netplay
 		std::vector<ITickInput *> _inputs;
 		size_t _localIndex;
 		uint32_t _delay;
+		uint32_t _catchUp = 0;
 		int64_t _tickUs;
 		int64_t _frameTimer = 0;
 		bool _prioritizeFps = false;

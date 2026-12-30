@@ -35,6 +35,26 @@ namespace Netplay
 		virtual void timeSync(size_t playerIndex, int64_t diffUs, uint32_t tick) = 0;
 		virtual void reportChecksum(uint32_t tick, uint64_t checksum) = 0;
 		virtual void quit(uint32_t lastTick) = 0;
+
+		struct DelayChange {
+			uint32_t tick = 0;
+			uint32_t delay = 0;
+		};
+
+		//! Scheduled input-delay change. Empty when the current delay stays in force.
+		[[nodiscard]] virtual std::optional<DelayChange> pendingDelayChange() const
+		{
+			return std::nullopt;
+		}
+		//! Last tick confirmed for every player. Used to place a delay change in the future.
+		virtual void noteConfirmedTick(uint32_t tick)
+		{
+			(void)tick;
+		}
+		//! The rollback machine applied the scheduled delay.
+		virtual void markDelayApplied()
+		{
+		}
 	};
 }
 

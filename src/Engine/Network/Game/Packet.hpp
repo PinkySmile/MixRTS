@@ -42,8 +42,11 @@ namespace ProtoGame
 	struct PacketDelay {
 		Opcode opcode;
 		uint32_t worstRttMs;
+		//! Simulation tick where every peer applies `nextDelay`. 0 means no change is scheduled.
+		uint32_t changeTick;
+		uint32_t nextDelay;
 
-		explicit PacketDelay(uint32_t worstRttMs);
+		explicit PacketDelay(uint32_t worstRttMs, uint32_t changeTick = 0, uint32_t nextDelay = 0);
 		[[nodiscard]] std::string toString() const;
 	};
 

@@ -170,6 +170,69 @@ TEST_F(GameNetTest, HandshakeAgreesOnDelayAndAcksInputs)
 	ASSERT_TRUE(pump(server, clients, nets, [&] { return synced; }));
 }
 
+TEST_F(GameNetTest, DelayStaysThroughShortSpikeThenAdapts)
+{
+	::Lobby::ServerConnection server;
+	::Lobby::ClientConnection alice;
+	::Lobby::ClientConnection bob;
+	std::vector<::Lobby::ClientConnection *> clients;
+
+	server.host(0);
+	ASSERT_TRUE(connectAndJoin(server, clients, alice, "Alice"));
+	ASSERT_TRUE(connectAndJoin(server, clients, bob, "Bob"));
+
+	auto toBob = alice.openPeerLink(bob.myId());
+	auto toAlice = bob.openPeerLink(alice.myId());
+	Netplay::Connection aliceGame({Netplay::PeerEndpoint{bob.myId(), 1, toBob}}, 0, 1.f);
+	Netplay::Connection bobGame({Netplay::PeerEndpoint{alice.myId(), 0, toAlice}}, 1, 1.f);
+	std::vector<Netplay::Connection *> nets{&aliceGame, &bobGame};
+
+	aliceGame.notifyLoaded();
+	bobGame.notifyLoaded();
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.phase() == Netplay::Phase::Running && bobGame.phase() == Netplay::Phase::Running;
+	}));
+
+	uint32_t startDelay = aliceGame.delayTicks();
+
+	EXPECT_EQ(startDelay, bobGame.delayTicks());
+
+	uint32_t highRtt = (startDelay + 2) * 40;
+	auto pumpFor = [&](std::chrono::milliseconds duration) {
+		auto end = std::chrono::steady_clock::now() + duration;
+
+		while (std::chrono::steady_clock::now() < end) {
+			server.update();
+			alice.update();
+			bob.update();
+			aliceGame.update();
+			bobGame.update();
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	};
+
+	aliceGame.forceRtt(highRtt);
+	bobGame.forceRtt(highRtt);
+	pumpFor(std::chrono::milliseconds(800));
+	EXPECT_EQ(aliceGame.delayTicks(), startDelay);
+	EXPECT_EQ(bobGame.delayTicks(), startDelay);
+
+	aliceGame.clearForcedRtt();
+	bobGame.clearForcedRtt();
+	pumpFor(std::chrono::milliseconds(2500));
+	EXPECT_EQ(aliceGame.delayTicks(), startDelay);
+	EXPECT_EQ(bobGame.delayTicks(), startDelay);
+
+	aliceGame.forceRtt(highRtt);
+	bobGame.forceRtt(highRtt);
+	ASSERT_TRUE(pump(server, clients, nets, [&] {
+		return aliceGame.delayTicks() != startDelay && bobGame.delayTicks() != startDelay;
+	}, std::chrono::seconds(8)));
+	EXPECT_EQ(aliceGame.delayTicks(), bobGame.delayTicks());
+	EXPECT_GT(aliceGame.delayTicks(), startDelay);
+	EXPECT_LE(aliceGame.delayTicks(), static_cast<uint32_t>(Netplay::MAX_INPUT_DELAY));
+}
+
 namespace {
 	class LossyPipe : public ITransport {
 	public:

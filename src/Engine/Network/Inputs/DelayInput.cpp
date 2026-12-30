@@ -32,6 +32,8 @@ namespace Netplay
 
 	void DelayInput::fillBuffer()
 	{
+		if (this->_repeat > 0)
+			return;
 		while (this->_inner->hasInputs() && this->_buffer.size() <= this->_delay)
 			this->_pull();
 	}
@@ -43,16 +45,37 @@ namespace Netplay
 
 	bool DelayInput::hasInputs()
 	{
-		return !this->_buffer.empty() || this->_inner->hasInputs();
+		return this->_repeat > 0 || !this->_buffer.empty() || this->_inner->hasInputs();
 	}
 
 	void DelayInput::update()
 	{
+		if (this->_repeat > 0) {
+			this->_repeat--;
+			return;
+		}
 		if (this->_buffer.empty())
 			this->_pull();
 		assert_exp(!this->_buffer.empty());
 		this->_current = std::move(this->_buffer.front());
 		this->_buffer.pop_front();
+	}
+
+	void DelayInput::setDelay(uint32_t delay)
+	{
+		this->_delay = delay;
+	}
+
+	void DelayInput::beginRepeat(uint32_t ticks)
+	{
+		this->_repeat = ticks;
+	}
+
+	size_t DelayInput::availableTicks()
+	{
+		if (this->_repeat > 0)
+			return this->_repeat;
+		return this->_buffer.size();
 	}
 
 	std::vector<ReplayAction> DelayInput::getActions() const

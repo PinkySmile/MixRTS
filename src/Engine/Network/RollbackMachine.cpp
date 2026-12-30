@@ -186,6 +186,7 @@ namespace Netplay
 		}
 		if (last == this->_savedData.end())
 			return;
+		this->_net.noteConfirmedTick(static_cast<uint32_t>(last->tick));
 
 		auto next = std::next(last);
 
@@ -213,6 +214,52 @@ namespace Netplay
 		data.checksum = after.checksum;
 		this->_lastApplied = std::move(after);
 		return !this->_sim.finished();
+	}
+
+	void RollbackMachine::_applyDelayChange()
+	{
+		std::optional<IGameConnection::DelayChange> change = this->_net.pendingDelayChange();
+
+		if (!change)
+			return;
+		if (this->_sim.tick() + 1 < change->tick)
+			return;
+		if (!this->_delayChangeReady())
+			return;
+
+		uint32_t previous = this->_delay;
+
+		if (change->delay > previous) {
+			uint32_t extra = change->delay - previous;
+
+			for (ITickInput *input : this->_inputs)
+				input->beginRepeat(extra);
+		} else if (change->delay < previous)
+			this->_catchUp = previous - change->delay;
+		for (ITickInput *input : this->_inputs)
+			input->setDelay(change->delay);
+		this->_delay = change->delay;
+		this->_net.markDelayApplied();
+		game->logger.info(
+			"Applied input delay " + std::to_string(previous) +
+			" -> " + std::to_string(this->_delay) +
+			" at tick " + std::to_string(change->tick)
+		);
+	}
+
+	bool RollbackMachine::_delayChangeReady()
+	{
+		std::optional<IGameConnection::DelayChange> change = this->_net.pendingDelayChange();
+
+		if (!change || change->delay >= this->_delay)
+			return true;
+
+		uint32_t extra = this->_delay - change->delay;
+
+		for (ITickInput *input : this->_inputs)
+			if (input->availableTicks() < extra)
+				return false;
+		return true;
 	}
 
 	bool RollbackMachine::_blocked() const
@@ -440,13 +487,13 @@ namespace Netplay
 
 		bool stepped = false;
 
-		while (this->_frameTimer >= this->_tickUs) {
+		while (this->_frameTimer >= this->_tickUs || this->_catchUp > 0) {
 			if (this->_blocked()) {
 				if (this->_prioritizeFps && this->_frameTimer >= this->_tickUs)
 					this->_frameTimer = this->_tickUs - 1;
 				return UpdateStatus::Ok;
 			}
-			if (this->_prioritizeFps && this->getBufferSize() >= this->_leadLimit) {
+			if (this->_catchUp == 0 && this->_prioritizeFps && this->getBufferSize() >= this->_leadLimit) {
 				if (this->_frameTimer >= this->_tickUs)
 					this->_frameTimer = this->_tickUs - 1;
 				break;
@@ -463,6 +510,14 @@ namespace Netplay
 						this->_frameTimer = this->_tickUs - 1;
 					return UpdateStatus::Ok;
 				}
+			}
+			this->_applyDelayChange();
+			if (this->_net.pendingDelayChange() && this->_sim.tick() + 1 >= this->_net.pendingDelayChange()->tick && !this->_delayChangeReady())
+				return UpdateStatus::Ok;
+			if (this->_catchUp > 0) {
+				for (ITickInput *input : this->_inputs)
+					if (!input->hasInputs())
+						return UpdateStatus::Ok;
 			}
 
 			uint64_t next = this->_sim.tick() + 1;
@@ -490,7 +545,10 @@ namespace Netplay
 			}
 			this->_savedData.push_back(std::move(data));
 			this->_popConfirmed();
-			this->_frameTimer -= this->_tickUs;
+			if (this->_catchUp > 0)
+				this->_catchUp--;
+			else
+				this->_frameTimer -= this->_tickUs;
 			stepped = true;
 		}
 		return stepped ? UpdateStatus::Ok : UpdateStatus::NoInputs;

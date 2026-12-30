@@ -11,16 +11,16 @@ fi
 
 cmake --build "$BUILD_DIR" --target MixRTS -- -j $(nproc) || exit
 mkdir "$OUTPUT"
-cp "$BUILD_DIR/MixRTS.exe" "$OUTPUT"
-cp "$BUILD_DIR/libMixRTS_Core.dll" "$OUTPUT"
-cp -r documentation README.md "$OUTPUT"
-cp -r assets "$OUTPUT"
-cp -r "$BUILD_DIR/mods" "$OUTPUT"
+cp "$BUILD_DIR/MixRTS.exe" "$OUTPUT" || exit
+cp "$BUILD_DIR/libMixRTS_Core.dll" "$OUTPUT" || exit
+cp -r documentation README.md "$OUTPUT" || exit
+cp -r assets "$OUTPUT" || exit
+cp -r "$BUILD_DIR/mods" "$OUTPUT" || exit
 rm -rf "$OUTPUT/mods/"*/*.cmake
 rm -rf "$OUTPUT/mods/"*/Makefile
 rm -rf "$OUTPUT/mods/"*/CMakeFiles
 rm -rf "$OUTPUT/mods/"*/*.dll
-cp -r documentation README.md "$OUTPUT"
+cp -r documentation README.md "$OUTPUT" || exit
 
 (strings "$OUTPUT/"MixRTS.exe; strings "$OUTPUT/"libMixRTS_Core.dll) | grep -i '\.dll$' | sort | uniq | while read line; do
 	if
@@ -35,11 +35,12 @@ cp -r documentation README.md "$OUTPUT"
 	then
 		cat /usr/x86_64-w64-mingw32/bin/"$line" > "$OUTPUT/$(basename "$line")"
 	fi
-done
+done || exit
 rm -f mixrts.zip
 rm -f mixrts-windows-dbg-syms.zip
 cd "$OUTPUT"
-zip -r ../mixrts.zip *
+zip -r ../mixrts.zip * || exit
 cd -
 rm -rf "$OUTPUT"
 zip mixrts-windows-dbg-syms.zip $(find "$BUILD_DIR" -name "*.debug")
+exit 0

@@ -26,6 +26,12 @@ namespace Netplay
 	static constexpr uint32_t LOST_PING_RTT = 200;
 	static constexpr size_t INPUT_PACKET_LIMIT = UDP_PAYLOAD;
 	static constexpr size_t RECV_BUFFER_SIZE = 1024 * 1024;
+	//! Keepalive is one ping a second. Three samples drop a brief spike before the hold ends.
+	static constexpr size_t RTT_WINDOW = 2;
+	static constexpr int DELAY_HOLD_MS = 5000;
+	static constexpr int DELAY_COOLDOWN_MS = 5000;
+	//! Confirmed ticks trail the simulated tick by at most the rollback window.
+	static constexpr uint32_t DELAY_CHANGE_MARGIN = 20;
 
 	static uint16_t readU16(const char *data)
 	{
@@ -182,11 +188,176 @@ namespace Netplay
 
 	void Connection::_resendDelay()
 	{
-		if (this->_phase != Phase::Delay || this->_delayClock.getElapsedTime().asMilliseconds() < 200)
+		if (this->_phase != Phase::Delay && this->_phase != Phase::Running)
+			return;
+		if (this->_delayClock.getElapsedTime().asMilliseconds() < 200)
 			return;
 		this->_delayClock.restart();
-		for (Peer &peer : this->_peers)
-			this->_send<ProtoGame::PacketDelay>(peer, this->_localWorst);
+		this->_gossipDelay();
+	}
+
+	uint32_t Connection::_delayFromRtt(uint32_t maxRtt) const
+	{
+		float tickMs = simulationTickMs(this->_speed);
+		int ticks = static_cast<int>(std::ceil(static_cast<float>(maxRtt) / 2.f / tickMs)) + 1;
+
+		if (ticks < 1)
+			ticks = 1;
+		if (ticks > MAX_INPUT_DELAY)
+			ticks = MAX_INPUT_DELAY;
+		return static_cast<uint32_t>(ticks);
+	}
+
+	uint32_t Connection::_matchRtt() const
+	{
+		uint32_t maxRtt = this->_localWorst;
+
+		for (const Peer &peer : this->_peers)
+			maxRtt = std::max(maxRtt, peer.reportedRtt);
+		return maxRtt;
+	}
+
+	void Connection::_gossipDelay()
+	{
+		for (Peer &peer : this->_peers) {
+			if (peer.quit)
+				continue;
+			this->_send<ProtoGame::PacketDelay>(peer, this->_localWorst, this->_changeTick, this->_pendingDelay);
+		}
+	}
+
+	void Connection::_refreshLocalWorst()
+	{
+		uint32_t worst = 0;
+
+		if (this->_forcingRtt)
+			worst = this->_forcedRtt;
+		else {
+			for (const Peer &peer : this->_peers) {
+				uint32_t peerWorst = peer.worstRtt;
+
+				for (uint32_t sample : peer.rttWindow)
+					peerWorst = std::max(peerWorst, sample);
+				if (peer.rttWindow.empty() && peer.pongs == 0)
+					peerWorst = LOST_PING_RTT;
+				worst = std::max(worst, peerWorst);
+			}
+		}
+		if (worst == this->_localWorst)
+			return;
+		this->_localWorst = worst;
+		if (this->_phase == Phase::Running)
+			this->_gossipDelay();
+	}
+
+	void Connection::_noteRunningRtt(Peer &peer, uint32_t rtt)
+	{
+		if (this->_forcingRtt)
+			rtt = this->_forcedRtt;
+		peer.rttWindow.push_back(rtt);
+		while (peer.rttWindow.size() > RTT_WINDOW)
+			peer.rttWindow.pop_front();
+		peer.worstRtt = 0;
+		for (uint32_t sample : peer.rttWindow)
+			peer.worstRtt = std::max(peer.worstRtt, sample);
+		this->_refreshLocalWorst();
+		this->_considerDelay();
+	}
+
+	void Connection::_adoptDelayChange(uint32_t changeTick, uint32_t nextDelay)
+	{
+		if (changeTick == 0 || nextDelay == 0)
+			return;
+		if (this->_changeTick != 0 && changeTick <= this->_changeTick)
+			return;
+		game->logger.info(
+			"Input delay " + std::to_string(this->_delayTicks) +
+			" -> " + std::to_string(nextDelay) +
+			" at tick " + std::to_string(changeTick) +
+			" (max RTT " + std::to_string(this->_matchRtt()) + "ms)"
+		);
+		this->_changeTick = changeTick;
+		this->_pendingDelay = nextDelay;
+		this->_delayTicks = nextDelay;
+		this->_holding = false;
+		this->_cooling = true;
+		this->_coolClock.restart();
+	}
+
+	void Connection::_considerDelay()
+	{
+		if (this->_phase != Phase::Running || this->_changeTick != 0)
+			return;
+
+		uint32_t target = this->_delayFromRtt(this->_matchRtt());
+
+		if (target == this->_delayTicks) {
+			this->_holding = false;
+			return;
+		}
+		if (this->_cooling && this->_coolClock.getElapsedTime().asMilliseconds() < DELAY_COOLDOWN_MS)
+			return;
+		this->_cooling = false;
+		if (!this->_holding || this->_holdTarget != target) {
+			this->_holding = true;
+			this->_holdTarget = target;
+			this->_holdClock.restart();
+			return;
+		}
+		if (this->_holdClock.getElapsedTime().asMilliseconds() < DELAY_HOLD_MS)
+			return;
+
+		uint32_t changeTick = this->_confirmedTick + this->_delayTicks + DELAY_CHANGE_MARGIN;
+
+		if (changeTick < this->_delayTicks + DELAY_CHANGE_MARGIN)
+			changeTick = this->_delayTicks + DELAY_CHANGE_MARGIN;
+		this->_adoptDelayChange(changeTick, target);
+		this->_gossipDelay();
+	}
+
+	std::optional<Connection::DelayChange> Connection::pendingDelayChange() const
+	{
+		if (this->_changeTick == 0)
+			return std::nullopt;
+
+		DelayChange change;
+
+		change.tick = this->_changeTick;
+		change.delay = this->_pendingDelay;
+		return change;
+	}
+
+	void Connection::noteConfirmedTick(uint32_t tick)
+	{
+		if (tick > this->_confirmedTick)
+			this->_confirmedTick = tick;
+	}
+
+	void Connection::markDelayApplied()
+	{
+		if (this->_changeTick == 0)
+			return;
+		this->_changeTick = 0;
+		this->_pendingDelay = 0;
+	}
+
+	void Connection::forceRtt(uint32_t rttMs)
+	{
+		this->_forcingRtt = true;
+		this->_forcedRtt = rttMs;
+		if (this->_phase != Phase::Running)
+			return;
+		this->_refreshLocalWorst();
+		this->_considerDelay();
+	}
+
+	void Connection::clearForcedRtt()
+	{
+		this->_forcingRtt = false;
+		if (this->_phase != Phase::Running)
+			return;
+		this->_refreshLocalWorst();
+		this->_considerDelay();
 	}
 
 	void Connection::_checkLinger()
@@ -396,24 +567,17 @@ namespace Netplay
 			if (!peer.haveDelay)
 				return;
 
-		uint32_t maxRtt = this->_localWorst;
+		uint32_t maxRtt = this->_matchRtt();
 
-		for (const Peer &peer : this->_peers)
-			maxRtt = std::max(maxRtt, peer.reportedRtt);
-
-		float tickMs = simulationTickMs(this->_speed);
-		int ticks = static_cast<int>(std::ceil(static_cast<float>(maxRtt) / 2.f / tickMs)) + 1;
-
-		if (ticks < 1)
-			ticks = 1;
-		if (ticks > MAX_INPUT_DELAY)
-			ticks = MAX_INPUT_DELAY;
-		this->_delayTicks = static_cast<uint32_t>(ticks);
+		this->_delayTicks = this->_delayFromRtt(maxRtt);
 		this->_phase = Phase::Running;
 		this->_keepalive.restart();
 		this->_delayClock.restart();
-		for (Peer &peer : this->_peers)
+		for (Peer &peer : this->_peers) {
 			peer.idle.restart();
+			peer.rttWindow.clear();
+			peer.rttWindow.push_back(peer.worstRtt ? peer.worstRtt : LOST_PING_RTT);
+		}
 		game->logger.info("Input delay " + std::to_string(this->_delayTicks) + " ticks (max RTT " + std::to_string(maxRtt) + "ms)");
 	}
 
@@ -489,8 +653,12 @@ namespace Netplay
 		peer.reportedRtt = packet.worstRttMs;
 		peer.haveDelay = true;
 		this->_noteProgress(peer);
-		if (this->_phase == Phase::Running && changed)
-			this->_send<ProtoGame::PacketDelay>(peer, this->_localWorst);
+		if (this->_phase == Phase::Running) {
+			this->_adoptDelayChange(packet.changeTick, packet.nextDelay);
+			this->_considerDelay();
+			if (changed || packet.changeTick != 0)
+				this->_send<ProtoGame::PacketDelay>(peer, this->_localWorst, this->_changeTick, this->_pendingDelay);
+		}
 		this->_tryRun();
 	}
 
@@ -607,12 +775,13 @@ namespace Netplay
 
 		if (it == peer.sentPings.end())
 			return;
-		if (this->_phase == Phase::Measuring) {
-			auto rtt = static_cast<uint32_t>(it->second.getElapsedTime().asMilliseconds());
+		auto rtt = static_cast<uint32_t>(it->second.getElapsedTime().asMilliseconds());
 
+		if (this->_phase == Phase::Measuring) {
 			peer.pongs++;
 			peer.worstRtt = std::max(peer.worstRtt, rtt);
-		}
+		} else if (this->_phase == Phase::Running)
+			this->_noteRunningRtt(peer, rtt);
 		peer.sentPings.erase(it);
 	}
 
@@ -679,8 +848,10 @@ namespace Netplay
 				this->_dispatch(peer, this->_buffer.data(), size);
 			}
 		}
-		if (this->_phase == Phase::Delay)
+		if (this->_phase == Phase::Delay || this->_phase == Phase::Running)
 			this->_resendDelay();
+		if (this->_phase == Phase::Running)
+			this->_considerDelay();
 		if (this->_phase == Phase::Running && !this->_localQuit) {
 			for (Peer &peer : this->_peers)
 				if (!peer.quit)
@@ -718,6 +889,7 @@ namespace Netplay
 		if (this->_phase == Phase::Running && this->_keepalive.getElapsedTime().asMilliseconds() >= 1000) {
 			this->_sendPings();
 			this->_keepalive.restart();
+			this->_considerDelay();
 		}
 	}
 

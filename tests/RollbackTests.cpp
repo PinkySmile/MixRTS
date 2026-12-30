@@ -254,6 +254,73 @@ TEST(RollbackMachineTest, DelayBufferPlaysEmptyTicksFirst)
 	EXPECT_TRUE(std::get<UI::SurrenderEvent>(delay.getActions()[0]).left);
 }
 
+TEST(RollbackMachineTest, RaisingDelayRepeatsPreviousInput)
+{
+	auto inner = std::make_unique<RemoteScript>();
+	RemoteScript *remote = inner.get();
+	Netplay::DelayInput delay(std::move(inner), 1);
+
+	remote->queued.push_back({UI::SurrenderEvent{false}});
+	remote->queued.push_back({UI::SurrenderEvent{true}});
+	remote->queued.push_back({UI::StopEvent{}});
+	delay.topUp();
+	delay.update();
+	EXPECT_TRUE(delay.getActions().empty());
+	delay.update();
+	ASSERT_EQ(delay.getActions().size(), 1u);
+	EXPECT_FALSE(std::get<UI::SurrenderEvent>(delay.getActions()[0]).left);
+
+	delay.setDelay(2);
+	delay.beginRepeat(1);
+	delay.topUp();
+	EXPECT_EQ(remote->queued.size(), 2u);
+	delay.update();
+	ASSERT_EQ(delay.getActions().size(), 1u);
+	EXPECT_FALSE(std::get<UI::SurrenderEvent>(delay.getActions()[0]).left);
+	EXPECT_EQ(remote->queued.size(), 2u);
+
+	delay.topUp();
+	delay.update();
+	ASSERT_EQ(delay.getActions().size(), 1u);
+	EXPECT_TRUE(std::get<UI::SurrenderEvent>(delay.getActions()[0]).left);
+	EXPECT_EQ(delay.getDelay(), 2u);
+}
+
+TEST(RollbackMachineTest, LoweringDelayConsumesBufferedInputs)
+{
+	auto inner = std::make_unique<RemoteScript>();
+	RemoteScript *remote = inner.get();
+	Netplay::DelayInput delay(std::move(inner), 3);
+
+	remote->queued.push_back({UI::SurrenderEvent{false}});
+	remote->queued.push_back({UI::SurrenderEvent{true}});
+	remote->queued.push_back({UI::StopEvent{}});
+	remote->queued.push_back({UI::SurrenderEvent{false}});
+	delay.topUp();
+	EXPECT_EQ(delay.getBufferSize(), 4u);
+	EXPECT_EQ(remote->queued.size(), 3u);
+
+	delay.setDelay(1);
+	delay.topUp();
+	EXPECT_EQ(delay.getBufferSize(), 4u);
+	EXPECT_EQ(remote->queued.size(), 3u);
+	delay.update();
+	EXPECT_TRUE(delay.getActions().empty());
+	delay.update();
+	EXPECT_TRUE(delay.getActions().empty());
+	delay.update();
+	EXPECT_TRUE(delay.getActions().empty());
+	delay.update();
+	ASSERT_EQ(delay.getActions().size(), 1u);
+	EXPECT_FALSE(std::get<UI::SurrenderEvent>(delay.getActions()[0]).left);
+	EXPECT_EQ(remote->queued.size(), 3u);
+	EXPECT_EQ(delay.getDelay(), 1u);
+
+	delay.topUp();
+	EXPECT_EQ(delay.getBufferSize(), 2u);
+	EXPECT_EQ(remote->queued.size(), 1u);
+}
+
 TEST(RollbackMachineTest, OnTimeInputsDoNotRollBack)
 {
 	Match match;
