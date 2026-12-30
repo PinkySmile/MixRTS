@@ -48,10 +48,12 @@ void ViewerInGame::_populateSubPanel(PlayerInfoPanel &panel)
 	this->_displayResources(panel.player, panel.allyKillsValue, panel.player->stats.allyKillsValue);
 	this->_displayResources(panel.player, panel.earned, panel.player->stats.earned);
 	this->_displayResources(panel.player, panel.wasted, panel.player->stats.wasted);
+	// TODO: Add army value
 
 	this->_displayPowerSupply(panel.player, panel.power);
 
 	this->_displayObjects(panel.player, panel.objects);
+	// TODO: Use a better check to know what is army or not
 	this->_displayObjects(panel.player, panel.army,  [](const GameObject *obj) { return obj->canMove(); });
 	this->_displayObjects(panel.player, panel.dumps, [](const GameObject *obj) { return !obj->getAcceptResources().empty(); });
 	this->_displayObjects(panel.player, panel.activeIncome, [](const GameObject *obj) { return obj->getResourceStorage() != 0; });

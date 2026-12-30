@@ -23,6 +23,8 @@ namespace Netplay
 		constexpr size_t CHECKSUM_STATES_KEPT = 16;
 		//! One more than the checksum window, so the frame before a retained tick is still there to save.
 		constexpr size_t CHECKSUM_STATES_WITH_PREVIOUS = CHECKSUM_STATES_KEPT + 1;
+		//! Game time one frame may simulate when prioritize FPS is on. speed * 1.5 ticks.
+		constexpr int64_t FRAME_CAP_US = 30000;
 	}
 
 	RollbackMachine::RollbackMachine(
@@ -31,7 +33,8 @@ namespace Netplay
 		const std::vector<ITickInput *> &inputs,
 		size_t localIndex,
 		uint32_t delay,
-		int64_t tickUs
+		int64_t tickUs,
+		bool prioritizeFps
 	) :
 		_sim(simulation),
 		_net(connection),
@@ -39,12 +42,20 @@ namespace Netplay
 		_localIndex(localIndex),
 		_delay(delay),
 		_tickUs(tickUs),
+		_prioritizeFps(prioritizeFps),
 		_log(inputs.size()),
 		_inputLog(inputs.size()),
 		_lastInput(inputs.size())
 	{
 		assert_exp(this->_tickUs > 0);
 		assert_exp(this->_localIndex < this->_inputs.size());
+		// One frame of capped game time, plus a tick of slack for inputs that arrive in bursts.
+		this->_softLead = static_cast<size_t>((FRAME_CAP_US + this->_tickUs - 1) / this->_tickUs) + 1;
+		if (this->_softLead > 10)
+			this->_softLead = 10;
+		this->_leadLimit = this->_softLead * 2;
+		if (this->_leadLimit > 15)
+			this->_leadLimit = 15;
 		for (ITickInput *input : this->_inputs)
 			assert_exp(input);
 		this->_net.onInputReceived = [this](size_t player, uint32_t index) {
@@ -345,6 +356,17 @@ namespace Netplay
 		}
 	}
 
+	float RollbackMachine::_pace() const
+	{
+		size_t lead = this->getBufferSize();
+
+		if (lead <= this->_softLead)
+			return 1.f;
+		if (lead >= this->_leadLimit)
+			return 0.f;
+		return static_cast<float>(this->_leadLimit - lead) / static_cast<float>(this->_leadLimit - this->_softLead);
+	}
+
 	int64_t RollbackMachine::_adjustment() const
 	{
 		int64_t limit = this->_tickUs / 16;
@@ -391,16 +413,44 @@ namespace Netplay
 	{
 		for (ITickInput *input : this->_inputs)
 			input->topUp();
+		if (this->_prioritizeFps) {
+			// Inputs are normally resolved only when a tick is due. A peer paced down to 0
+			// would otherwise never see its lead shrink, and would stay frozen.
+			if (!this->_checkPredictedInputs()) {
+				this->_logConfirmed();
+				return UpdateStatus::GameEnded;
+			}
+			this->_popConfirmed();
+		}
 		if (this->_blocked())
 			return UpdateStatus::NoInputs;
-		this->_frameTimer += elapsedUs;
-		this->_frameTimer += this->_adjustment();
+		if (this->_prioritizeFps) {
+			this->_paceValue = this->_pace();
+
+			int64_t fed = static_cast<int64_t>(static_cast<double>(elapsedUs) * this->_paceValue) + this->_adjustment();
+
+			if (fed > FRAME_CAP_US)
+				fed = FRAME_CAP_US;
+			this->_frameTimer += fed;
+		} else {
+			this->_paceValue = 1.f;
+			this->_frameTimer += elapsedUs;
+			this->_frameTimer += this->_adjustment();
+		}
 
 		bool stepped = false;
 
 		while (this->_frameTimer >= this->_tickUs) {
-			if (this->_blocked())
+			if (this->_blocked()) {
+				if (this->_prioritizeFps && this->_frameTimer >= this->_tickUs)
+					this->_frameTimer = this->_tickUs - 1;
 				return UpdateStatus::Ok;
+			}
+			if (this->_prioritizeFps && this->getBufferSize() >= this->_leadLimit) {
+				if (this->_frameTimer >= this->_tickUs)
+					this->_frameTimer = this->_tickUs - 1;
+				break;
+			}
 			if (!this->_checkPredictedInputs()) {
 				this->_logConfirmed();
 				return UpdateStatus::GameEnded;
@@ -408,8 +458,11 @@ namespace Netplay
 			if (stepped) {
 				for (ITickInput *input : this->_inputs)
 					input->topUp();
-				if (this->_blocked())
+				if (this->_blocked()) {
+					if (this->_prioritizeFps && this->_frameTimer >= this->_tickUs)
+						this->_frameTimer = this->_tickUs - 1;
 					return UpdateStatus::Ok;
+				}
 			}
 
 			uint64_t next = this->_sim.tick() + 1;
@@ -567,5 +620,10 @@ namespace Netplay
 	size_t RollbackMachine::getMaxBufferSize() const
 	{
 		return MAX_ROLLBACK;
+	}
+
+	float RollbackMachine::getPace() const
+	{
+		return this->_paceValue;
 	}
 }

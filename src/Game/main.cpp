@@ -204,11 +204,11 @@ static void updateAutostart(const Args &args)
 		return;
 
 	if (game->lobby->isAdmin()) {
-		if (!args.map || args.players.empty() || args.speed) {
+		if (!args.map || args.players.empty() || !args.speed) {
 			game->logger.error("--lobby-autostart needs --map, --speed and --players");
 			autostartStage = 2;
 		} else if (autostartStage == 0) {
-			game->lobby->changeSettings(*args.map, LobbySettings{*args.speed, true, false});
+			game->lobby->changeSettings(*args.map, LobbySettings{*args.speed, true, false, game->lobbySettings.settings.prioritizeFps});
 			game->lobby->updateSelf(args.players[0]);
 			autostartStage = 1;
 		} else {

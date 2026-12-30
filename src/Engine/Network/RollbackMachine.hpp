@@ -52,7 +52,8 @@ namespace Netplay
 			const std::vector<ITickInput *> &inputs,
 			size_t localIndex,
 			uint32_t delay,
-			int64_t tickUs
+			int64_t tickUs,
+			bool prioritizeFps = false
 		);
 		~RollbackMachine();
 
@@ -81,6 +82,8 @@ namespace Netplay
 		[[nodiscard]] std::pair<int64_t, int64_t> getLastAvgDelayTimes() const;
 		[[nodiscard]] size_t getBufferSize() const;
 		[[nodiscard]] size_t getMaxBufferSize() const;
+		//! Clock scale from the last update. 1 is full speed. Always 1 when prioritize FPS is off.
+		[[nodiscard]] float getPace() const;
 
 	private:
 		struct InputData {
@@ -116,6 +119,8 @@ namespace Netplay
 		void _onTimeSync(size_t player, int64_t diffUs);
 		void _emitEarly(uint64_t tick);
 		[[nodiscard]] int64_t _adjustment() const;
+		//! 1 up to the soft lead, then down to 0 at the lead limit.
+		[[nodiscard]] float _pace() const;
 		void _push(std::deque<int64_t> &samples, int64_t value);
 		[[nodiscard]] static int64_t _average(const std::deque<int64_t> &samples);
 		[[nodiscard]] static bool _same(const std::vector<ReplayAction> &left, const std::vector<ReplayAction> &right);
@@ -129,6 +134,12 @@ namespace Netplay
 		uint32_t _delay;
 		int64_t _tickUs;
 		int64_t _frameTimer = 0;
+		bool _prioritizeFps = false;
+		//! Lead, in predicted ticks, where the clock starts to slow down.
+		size_t _softLead = 0;
+		//! Lead where no new tick runs until the missing inputs arrive.
+		size_t _leadLimit = 0;
+		float _paceValue = 1.f;
 		std::list<RollbackData> _savedData;
 		std::map<size_t, PeerClock> _clocks;
 		std::vector<std::vector<RecordedAction>> _log;

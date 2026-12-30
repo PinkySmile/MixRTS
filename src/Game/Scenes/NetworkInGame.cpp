@@ -263,7 +263,15 @@ void NetworkInGame::_startRollback()
 	game->game->setInputLocked(false);
 	game->game->startInputMatch();
 	this->_sim = std::make_unique<Netplay::GameManagerSimulation>(*game->game, count);
-	this->_rollback = std::make_unique<Netplay::RollbackMachine>(*this->_sim, *this->_net, inputs, this->_net->localIndex(), delay, tickUs);
+	this->_rollback = std::make_unique<Netplay::RollbackMachine>(
+		*this->_sim,
+		*this->_net,
+		inputs,
+		this->_net->localIndex(),
+		delay,
+		tickUs,
+		this->_startParams.settings.prioritizeFps
+	);
 	this->_rollback->now = [] {
 		return game->game->inputTime();
 	};
@@ -435,10 +443,11 @@ void NetworkInGame::renderAbove() const
 		snprintf(
 			buffer,
 			sizeof(buffer),
-			"Delay %u  rollback %zu/%zu  net %.2f|%.2f ms  avg %.2f|%.2f ms",
+			"Delay %u  rollback %zu/%zu  pace %.0f%%  net %.2f|%.2f ms  avg %.2f|%.2f ms",
 			this->_net->delayTicks(),
 			this->_rollback->getBufferSize(),
 			this->_rollback->getMaxBufferSize(),
+			this->_rollback->getPace() * 100.f,
 			last.first / 1000.f,
 			last.second / 1000.f,
 			avg.first / 1000.f,

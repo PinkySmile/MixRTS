@@ -50,6 +50,7 @@ namespace ProtoLobby
 		float speed;
 		bool shortGame;
 		bool randomSpawn;
+		bool prioritizeFps;
 
 		PackedLobbySettings(const LobbySettings &settings);
 		[[nodiscard]] LobbySettings get() const;

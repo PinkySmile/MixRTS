@@ -738,12 +738,14 @@ void TitleScreen::_updateSettings(tgui::Panel::Ptr panel)
 	auto &args = this->_lobbyArgs();
 	auto shortGame = panel->get<tgui::CheckBox>("ShortGame");
 	auto randomSpawn = panel->get<tgui::CheckBox>("RandomSpawn");
+	auto prioritizeFps = panel->get<tgui::CheckBox>("PrioritizeFps");
 	auto speed = panel->get<tgui::EditBoxSlider>("Speed");
 
 	this->_refreshing = true;
 	speed->setValue(args.settings.speed);
 	shortGame->setChecked(args.settings.shortGame);
 	randomSpawn->setChecked(args.settings.randomSpawn);
+	prioritizeFps->setChecked(args.settings.prioritizeFps);
 	this->_refreshing = false;
 }
 
@@ -848,6 +850,7 @@ void TitleScreen::_initLobby()
 	auto map = mapPanel->get<tgui::Picture>("MapPic");
 	auto shortGame = settings->get<tgui::CheckBox>("ShortGame");
 	auto randomSpawn = settings->get<tgui::CheckBox>("RandomSpawn");
+	auto prioritizeFps = settings->get<tgui::CheckBox>("PrioritizeFps");
 	auto speed = settings->get<tgui::EditBoxSlider>("Speed");
 	auto panel = tgui::Panel::create({"100%", 30});
 	auto addPlayer = tgui::Button::create("+");
@@ -935,6 +938,17 @@ void TitleScreen::_initLobby()
 
 		args.settings.randomSpawn = v;
 		game->lobbySettings.settings.randomSpawn = v;
+		if (game->lobby)
+			game->lobby->changeSettings(game->lobby->lobby().map, args.settings);
+	});
+	prioritizeFps->onChange([this](bool v) {
+		if (this->_refreshing)
+			return;
+
+		auto &args = this->_lobbyArgs();
+
+		args.settings.prioritizeFps = v;
+		game->lobbySettings.settings.prioritizeFps = v;
 		if (game->lobby)
 			game->lobby->changeSettings(game->lobby->lobby().map, args.settings);
 	});

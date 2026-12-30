@@ -72,13 +72,14 @@ namespace ProtoLobby
 	PackedLobbySettings::PackedLobbySettings(const LobbySettings &settings) :
 		speed(settings.speed),
 		shortGame(settings.shortGame),
-		randomSpawn(settings.randomSpawn)
+		randomSpawn(settings.randomSpawn),
+		prioritizeFps(settings.prioritizeFps)
 	{
 	}
 
 	LobbySettings PackedLobbySettings::get() const
 	{
-		return {this->speed, this->shortGame, this->randomSpawn};
+		return {this->speed, this->shortGame, this->randomSpawn, this->prioritizeFps};
 	}
 
 	PackedGameStartParams::PackedGameStartParams(const GameStartParams &params) :

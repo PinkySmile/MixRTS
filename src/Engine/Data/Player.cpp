@@ -300,6 +300,28 @@ bool Player::lost() const
 
 void Player::clean()
 {
+	auto it1 = this->uiState.selectedObjects.begin();
+	while (it1 != this->uiState.selectedObjects.end())
+		if ((*it1)->isDisposable() || (*it1)->isDead())
+			it1 = this->uiState.selectedObjects.erase(it1);
+		else
+			++it1;
+	for (auto &ctrl : this->uiState.controlGroups) {
+		it1 = ctrl.begin();
+		while (it1 != ctrl.end())
+			if ((*it1)->isDisposable() || (*it1)->isDead())
+				it1 = ctrl.erase(it1);
+			else
+				++it1;
+	}
+
+	auto it2 = this->uiState.objectToControl.begin();
+	while (it2 != this->uiState.objectToControl.end())
+		if (it2->first->isDisposable() || it2->first->isDead())
+			it2 = this->uiState.objectToControl.erase(it2);
+		else
+			++it2;
+
 	auto it = this->state.myObjects.begin();
 	while (it != this->state.myObjects.end()) {
 		if ((*it)->isDisposable())

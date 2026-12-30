@@ -262,6 +262,10 @@ protected:
 	std::optional<CursorAnimation> _getCurrentCursor();
 	void _openEndGameDialog(const std::filesystem::path &path);
 
+	void _setControlGroup(unsigned groupId);
+	void _selectControlGroup(unsigned groupId);
+	void _addToControlGroup(unsigned groupId);
+
 	void _queueStartBuild(const std::string &id, const std::string &queue);
 	void _queueCancelBuild(const std::string &id, const std::string &queue);
 	void _queueOpenQueue(const std::string &queue);

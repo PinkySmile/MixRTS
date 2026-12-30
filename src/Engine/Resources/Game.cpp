@@ -203,6 +203,8 @@ void Game::init()
 				this->lobbySettings.settings.shortGame = json["shortGame"];
 			if (json.contains("randomSpawn") && json["randomSpawn"].is_boolean())
 				this->lobbySettings.settings.randomSpawn = json["randomSpawn"];
+			if (json.contains("prioritizeFps") && json["prioritizeFps"].is_boolean())
+				this->lobbySettings.settings.prioritizeFps = json["prioritizeFps"];
 			if (json.contains("lastMap") && json["lastMap"].is_string())
 				this->lobbySettings.map = json["lastMap"];
 		} catch (...) {}
@@ -317,6 +319,11 @@ Game::~Game()
 		{ "shortGame", this->lobbySettings.settings.shortGame },
 		{ "randomSpawn", this->lobbySettings.settings.randomSpawn },
 	};
+
+	// Written only when it differs from the default, so flipping that default later takes effect
+	// for anyone who never changed the box.
+	if (this->lobbySettings.settings.prioritizeFps != LobbySettings{}.prioritizeFps)
+		json["prioritizeFps"] = this->lobbySettings.settings.prioritizeFps;
 
 	stream << json;
 	stream.close();

@@ -464,7 +464,11 @@ void InGame::update()
 
 	float sec = this->_clock.restart().asSeconds();
 
-	if (sec >= 0.25)
+	if (this->_startParams.settings.prioritizeFps) {
+		// speed * 1.5 ticks is 30 ms of game time. A slower frame drops the rest instead of catching up.
+		if (sec > 0.03f)
+			sec = 0.03f;
+	} else if (sec >= 0.25)
 		sec = 0.25;
 	this->_timer += 50 * sec * this->_startParams.settings.speed;
 	bool captured = false;

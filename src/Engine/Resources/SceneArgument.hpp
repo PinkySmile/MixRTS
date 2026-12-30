@@ -30,6 +30,8 @@ struct LobbySettings {
 	float speed;
 	bool shortGame;
 	bool randomSpawn;
+	//! Cap ticks per frame and slow down for a lagging peer, so framerate drops last. Flip the default later.
+	bool prioritizeFps = true;
 };
 
 struct PlayerArg {

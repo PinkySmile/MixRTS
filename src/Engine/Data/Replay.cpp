@@ -453,50 +453,42 @@ ReplayAction readReplayAction(BinaryReader &in)
 		return UIChanged{in.u32()};
 	case ACT_KEY_PRESSED: {
 		uint32_t time = in.u32();
-
 		return KeyPressedEvent{time, in.u8()};
 	}
 	case ACT_KEY_RELEASED: {
 		uint32_t time = in.u32();
-
 		return KeyReleasedEvent{time, in.u8()};
 	}
 	case ACT_MOUSE_PRESSED: {
 		uint32_t time = in.u32();
 		uint8_t button = in.u8();
-
 		return MouseButtonPressedEvent{time, button, in.vec2s()};
 	}
 	case ACT_MOUSE_RELEASED: {
 		uint32_t time = in.u32();
 		uint8_t button = in.u8();
-
 		return MouseButtonReleasedEvent{time, button, in.vec2s()};
 	}
 	case ACT_MOUSE_WHEEL: {
 		uint32_t time = in.u32();
 		uint8_t wheel = in.u8();
 		float delta = in.f32();
-
 		return MouseWheelScrolledEvent{time, wheel, delta, in.vec2s()};
 	}
 	case ACT_PAD_PRESSED: {
 		uint32_t time = in.u32();
 		uint8_t joystick = in.u8();
-
 		return ControllerButtonPressedEvent{time, joystick, in.u8()};
 	}
 	case ACT_PAD_RELEASED: {
 		uint32_t time = in.u32();
 		uint8_t joystick = in.u8();
-
 		return ControllerButtonReleasedEvent{time, joystick, in.u8()};
 	}
 	case ACT_PAD_AXIS: {
 		uint32_t time = in.u32();
 		uint8_t joystick = in.u8();
 		uint8_t axis = in.u8();
-
 		return ControllerAxisMovedEvent{time, joystick, axis, in.f32()};
 	}
 	default:
@@ -1129,7 +1121,7 @@ std::string ReplayData::tickActionToString(const ReplayAction &action)
 		else if constexpr (std::is_same_v<T, UI::CloseQueueEvent>)
 			return "CloseQueueEvent(queue=" + quoted(arg.queue) + ")";
 		else if constexpr (std::is_same_v<T, UI::SurrenderEvent>)
-			return std::string("SurrenderEvent(left=") + (arg.left ? "true" : "false") + ")";
+			return "SurrenderEvent(left=" + std::string(arg.left ? "true" : "false") + ")";
 		else if constexpr (std::is_same_v<T, ScreenSizeChanged>)
 			return "ScreenSizeChanged(size=" + vec2(arg.size) + ")";
 		else if constexpr (std::is_same_v<T, SettingsChanged>)

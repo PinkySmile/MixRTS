@@ -568,19 +568,20 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 				event.indices.push_back(s->index);
 			this->_eventQueue.emplace_front(event);
 		}
+	} else if (sf::Keyboard::Key::Num0 <= key && key <= sf::Keyboard::Key::Num9) {
+		unsigned groupId = static_cast<unsigned>(key) - static_cast<unsigned>(sf::Keyboard::Key::Num0);
+
+		if (ctrl)
+			this->_setControlGroup(groupId);
+		else if (shift)
+			this->_addToControlGroup(groupId);
+		else
+			this->_selectControlGroup(groupId);
 	}
 }
 
 void UI::update()
 {
-	auto it = this->state->selectedObjects.begin();
-
-	while (it != this->state->selectedObjects.end())
-		if ((*it)->isDisposable() || (*it)->isDead())
-			it = this->state->selectedObjects.erase(it);
-		else
-			++it;
-
 	auto &placement = this->_faction.getPlacementCursors();
 	auto &anim = this->_placementAnimation;
 
@@ -712,7 +713,7 @@ void UI::_openEndGameDialog(const std::filesystem::path &path)
 	panel->getRenderer()->setBackgroundColor(tgui::Color::Transparent);
 
 	auto cont = panel->get<tgui::Button>("Continue");
-	auto spec = panel->get<tgui::Button>("spectator");
+	auto spec = panel->get<tgui::Button>("Spectate");
 	auto title = panel->get<tgui::Button>("Title");
 
 	if (cont) {
@@ -1304,6 +1305,31 @@ void UI::_tileClickedSell()
 		if (!obj->isDead() && obj->isSellable())
 			this->_eventQueue.emplace_back(SellEvent{obj->index});
 	}
+}
+
+void UI::_setControlGroup(unsigned groupId)
+{
+	auto &group = this->state->controlGroups[groupId];
+
+	for (const GameObject *obj : group)
+		this->state->objectToControl.erase(this->state->objectToControl.find(obj));
+	group.clear();
+	for (const GameObject *obj : this->state->selectedObjects) {
+		this->state->objectToControl[obj] = groupId;
+		group.emplace(obj);
+	}
+	this->_addToControlGroup(groupId);
+}
+
+void UI::_addToControlGroup(unsigned groupId)
+{
+	for (const GameObject *obj : this->state->controlGroups[groupId])
+		this->state->selectedObjects.emplace(obj);
+}
+
+void UI::_selectControlGroup(unsigned groupId)
+{
+	this->state->selectedObjects = this->state->controlGroups[groupId];
 }
 
 void UI::tileClicked(Vector2i absPos)

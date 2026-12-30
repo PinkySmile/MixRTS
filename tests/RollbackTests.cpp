@@ -2,6 +2,7 @@
 // Created by PinkySmile on 29/11/2026.
 //
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -383,6 +384,119 @@ TEST(RollbackMachineTest, QuitConfirmsLaterTicksEmpty)
 	std::vector<std::vector<RecordedAction>> log = match.machine.confirmedLog();
 
 	EXPECT_TRUE(log[1].empty());
+}
+
+namespace {
+	//! x2.5. A tick is 8 ms, and the 30 ms frame cap is 3.75 ticks.
+	constexpr int64_t FAST_TICK_US = 8000;
+
+	struct PacedMatch {
+		FakeSim sim;
+		FakeNet net;
+		LocalScript local;
+		RemoteScript remote;
+		std::vector<Netplay::ITickInput *> inputs;
+		Netplay::RollbackMachine machine;
+
+		explicit PacedMatch(bool prioritizeFps) :
+			local([](uint32_t) { return std::vector<ReplayAction>{}; }),
+			inputs{&this->local, &this->remote},
+			machine(this->sim, this->net, this->inputs, 0, 0, FAST_TICK_US, prioritizeFps)
+		{
+		}
+
+		void feedRemote(uint32_t count)
+		{
+			for (uint32_t i = 0; i < count; i++)
+				this->remote.queued.push_back({});
+		}
+	};
+}
+
+TEST(RollbackMachineTest, LongFrameIsCappedAndTheDroppedTimeIsNotRecovered)
+{
+	PacedMatch match(true);
+
+	match.feedRemote(40);
+	ASSERT_EQ(match.machine.update(250000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_LE(match.sim.tick(), 4u);
+	EXPECT_GE(match.sim.tick(), 3u);
+
+	uint64_t afterLongFrame = match.sim.tick();
+
+	ASSERT_EQ(match.machine.update(FAST_TICK_US), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_LE(match.sim.tick() - afterLongFrame, 2u);
+}
+
+TEST(RollbackMachineTest, LongFrameStillCatchesUpWhenPrioritizeFpsIsOff)
+{
+	PacedMatch match(false);
+
+	match.feedRemote(40);
+	ASSERT_EQ(match.machine.update(250000), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_EQ(match.sim.tick(), 31u);
+	EXPECT_FLOAT_EQ(match.machine.getPace(), 1.f);
+}
+
+TEST(RollbackMachineTest, MissingRemoteStopsAtTheLeadLimitThenResumes)
+{
+	PacedMatch match(true);
+	// soft lead is 5 and the limit is 10 at x2.5.
+	const size_t limit = 10;
+
+	for (int i = 0; i < 80; i++)
+		match.machine.update(FAST_TICK_US);
+	EXPECT_EQ(match.sim.tick(), limit);
+	EXPECT_EQ(match.machine.getBufferSize(), limit);
+	EXPECT_FLOAT_EQ(match.machine.getPace(), 0.f);
+
+	match.feedRemote(static_cast<uint32_t>(limit));
+	ASSERT_EQ(match.machine.update(FAST_TICK_US), Netplay::RollbackMachine::UpdateStatus::Ok);
+	EXPECT_GT(match.sim.tick(), limit);
+	EXPECT_LT(match.machine.getBufferSize(), limit);
+}
+
+TEST(RollbackMachineTest, OnTimeRemoteKeepsFullSpeed)
+{
+	PacedMatch match(true);
+
+	for (int frame = 0; frame < 80; frame++) {
+		match.feedRemote(4);
+		ASSERT_EQ(match.machine.update(20000), Netplay::RollbackMachine::UpdateStatus::Ok);
+		EXPECT_FLOAT_EQ(match.machine.getPace(), 1.f);
+	}
+	// 80 frames of 20 ms at 8 ms per tick is 200 ticks.
+	EXPECT_GE(match.sim.tick(), 198u);
+	EXPECT_LE(match.sim.tick(), 200u);
+}
+
+TEST(RollbackMachineTest, SlowRemoteInBurstsKeepsTheLeadUnderTheLimit)
+{
+	PacedMatch match(true);
+	const size_t limit = 10;
+	uint32_t delivered = 0;
+	size_t worstLead = 0;
+	// The remote produces 40% of the ticks this peer would run at full speed, and sends them in bursts of 4.
+	const double remotePerFrame = 0.4 * 20000.0 / static_cast<double>(FAST_TICK_US);
+	double remoteCredit = 0;
+
+	for (int frame = 0; frame < 400; frame++) {
+		remoteCredit += remotePerFrame;
+		if (remoteCredit >= 4.0) {
+			uint32_t burst = static_cast<uint32_t>(remoteCredit);
+
+			match.feedRemote(burst);
+			delivered += burst;
+			remoteCredit -= burst;
+		}
+		match.machine.update(20000);
+		worstLead = std::max(worstLead, match.machine.getBufferSize());
+	}
+	EXPECT_LE(worstLead, limit);
+	// Local ticks stay near what the remote has produced, plus the lead the pacer allows.
+	EXPECT_LE(match.sim.tick(), static_cast<uint64_t>(delivered) + limit);
+	EXPECT_GE(match.sim.tick(), static_cast<uint64_t>(delivered) > limit ? delivered - limit : 0);
+	EXPECT_LT(match.machine.getPace(), 1.f);
 }
 
 TEST(RollbackMachineTest, LatePeerClockSkipsATickAndIsClamped)

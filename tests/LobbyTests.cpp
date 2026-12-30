@@ -75,6 +75,7 @@ namespace {
 		EXPECT_FLOAT_EQ(left.settings.speed, right.settings.speed);
 		EXPECT_EQ(left.settings.shortGame, right.settings.shortGame);
 		EXPECT_EQ(left.settings.randomSpawn, right.settings.randomSpawn);
+		EXPECT_EQ(left.settings.prioritizeFps, right.settings.prioritizeFps);
 		ASSERT_EQ(left.players.size(), right.players.size());
 		for (size_t i = 0; i < left.players.size(); i++) {
 			EXPECT_EQ(left.players[i].faction, right.players[i].faction);
@@ -267,12 +268,38 @@ TEST_F(LobbyTest, AdminStartReachesBothClients)
 	EXPECT_FLOAT_EQ(admin.startedGame()->settings.speed, 2.f);
 	EXPECT_TRUE(admin.startedGame()->settings.shortGame);
 	EXPECT_FALSE(admin.startedGame()->settings.randomSpawn);
+	EXPECT_TRUE(admin.startedGame()->settings.prioritizeFps);
 	ASSERT_EQ(admin.startedGame()->players.size(), 2u);
 	EXPECT_FALSE(std::isnan(admin.startedGame()->players[0].spawnPoint.x));
 	EXPECT_TRUE(admin.startedGame()->players[0].control);
 	EXPECT_FALSE(admin.startedGame()->players[1].control);
 	EXPECT_FALSE(other.startedGame()->players[0].control);
 	EXPECT_TRUE(other.startedGame()->players[1].control);
+}
+
+TEST_F(LobbyTest, PrioritizeFpsOffReachesBothClients)
+{
+	Lobby::ServerConnection server;
+	Lobby::ClientConnection admin;
+	Lobby::ClientConnection other;
+	std::string map = mapForPlayers(2);
+	LobbySettings settings{1.f, false, false, false};
+
+	std::vector<Lobby::ClientConnection *> clients;
+
+	ASSERT_FALSE(map.empty());
+	server.host(sf::Socket::AnyPort);
+	ASSERT_TRUE(connectAndJoin(server, clients, admin, "Ada", HSLColor{10, 20, 30}));
+	ASSERT_TRUE(connectAndJoin(server, clients, other, "Bea", HSLColor{40, 50, 60}));
+	admin.changeSettings(map, settings);
+	ASSERT_TRUE(pump(server, {&admin, &other}, [&] { return admin.lobby().map == map && other.lobby().map == map; }));
+	EXPECT_FALSE(admin.lobby().settings.prioritizeFps);
+	EXPECT_FALSE(other.lobby().settings.prioritizeFps);
+	admin.requestStart();
+	ASSERT_TRUE(pump(server, {&admin, &other}, [&] { return admin.startedGame() && other.startedGame(); }));
+	expectSameMatch(*admin.startedGame(), *other.startedGame());
+	EXPECT_FALSE(admin.startedGame()->settings.prioritizeFps);
+	EXPECT_FALSE(other.startedGame()->settings.prioritizeFps);
 }
 
 TEST_F(LobbyTest, JoiningAfterStartSpectates)

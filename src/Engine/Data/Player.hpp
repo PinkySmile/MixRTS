@@ -141,6 +141,8 @@ struct MYDLL_API PlayerState {
 
 struct MYDLL_API UIState {
 	std::set<const GameObject *> selectedObjects;
+	std::array<std::set<const GameObject *>, 10> controlGroups;
+	std::unordered_map<const GameObject *, unsigned> objectToControl;
 
 	static void pushUserType(sol::state &state);
 };
