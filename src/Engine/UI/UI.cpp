@@ -591,6 +591,26 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 			this->state->selectedObjects.emplace(obj);
 		if (!this->state->selectedObjects.empty())
 			(*this->state->selectedObjects.begin())->select();
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::T && !ctrl && !shift && !alt && !meta) {
+		this->_repairing = true;
+		this->_selling = false;
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::Y && !ctrl && !shift && !alt && !meta) {
+		this->_repairing = false;
+		this->_selling = true;
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::H && !ctrl && !shift && !alt && !meta) {
+		const GameObject *obj = nullptr;
+
+		for (auto &b : this->ownerState->myObjects)
+			if (b->isCentral()) {
+				obj = b;
+				if (b->isPrimary())
+					break;
+			}
+		if (obj)
+			this->manager->centerCameraOn(*obj);
 	}
 }
 

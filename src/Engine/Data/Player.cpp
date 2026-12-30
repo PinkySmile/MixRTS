@@ -712,14 +712,6 @@ void Player::keyPressed(const Event::KeyPressed &key)
 {
 	if (!this->_enabled)
 		return;
-	// TODO: Hardcoded key
-	if (key.code == sf::Keyboard::Key::H) {
-		for (auto &b : this->state.myObjects)
-			if (b->isCentral()) {
-				this->parent.centerCameraOn(*b);
-				return;
-			}
-	}
 	this->_ui->onKeyPressed(key.code, key.control, key.shift, key.alt, key.system);
 }
 
