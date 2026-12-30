@@ -839,7 +839,8 @@ void Player::_handleUiEvent(const UI::DeployUnitEvent &event)
 {
 	GameObject *obj = this->parent.getObjectById(event.index);
 
-	// The countdown has started: nothing can interrupt it, not even deploying again.
+	if (!obj)
+		return;
 	if (obj->isSelfDestructing())
 		return;
 	// Activating a stealth is not an order: the unit keeps doing what it was doing.
@@ -858,7 +859,7 @@ void Player::_handleUiEvent(const UI::MoveUnitEvent &event)
 	for (unsigned i : event.indices) {
 		GameObject *obj = this->parent.getObjectById(i);
 
-		if (obj->isSelfDestructing())
+		if (!obj || obj->isSelfDestructing())
 			continue;
 		obj->clearOrders();
 		obj->moveTo(event.position, MOVEREASON_MOVE_COMMAND);
@@ -872,7 +873,7 @@ void Player::_handleUiEvent(const UI::HarvestUnitEvent &event)
 	for (unsigned i : event.indices) {
 		GameObject *obj = this->parent.getObjectById(i);
 
-		if (obj->isSelfDestructing())
+		if (!obj || obj->isSelfDestructing())
 			continue;
 		obj->clearPrimaryDump();
 		obj->clearOrders();
@@ -886,10 +887,12 @@ void Player::_handleUiEvent(const UI::DumpUnitEvent &event)
 {
 	GameObject *hole = this->parent.getObjectById(event.hole);
 
+	if (!hole)
+		return;
 	for (unsigned i : event.indices) {
 		GameObject *obj = this->parent.getObjectById(i);
 
-		if (obj->isSelfDestructing())
+		if (!obj || obj->isSelfDestructing())
 			continue;
 		obj->clearOrders();
 		obj->dumpResourcesTo(hole, false);
@@ -901,6 +904,10 @@ void Player::_handleUiEvent(const UI::DumpUnitEvent &event)
 void Player::_handleUiEvent(const UI::SetPrimaryEvent &event)
 {
 	GameObject *building = this->parent.getObjectById(event.index);
+
+	if (!building)
+		return;
+
 	std::optional<std::string> gq = building->getGivenQueue();
 	assert_exp(gq);
 	auto oldIt = this->state.primaryBuildings.find(*gq);
@@ -925,12 +932,20 @@ void Player::_handleUiEvent(const UI::SetPrimaryEvent &event)
 
 void Player::_handleUiEvent(const UI::RepairEvent &event)
 {
-	this->parent.getObjectById(event.index)->toggleRepair();
+	GameObject *obj = this->parent.getObjectById(event.index);
+
+	if (!obj)
+		return;
+	obj->toggleRepair();
 }
 
 void Player::_handleUiEvent(const UI::SellEvent &event)
 {
-	this->parent.getObjectById(event.index)->sell();
+	GameObject *obj = this->parent.getObjectById(event.index);
+
+	if (!obj)
+		return;
+	obj->sell();
 	this->playEVA(UI::EVA_SELL, 120, 1, 0);
 }
 
@@ -938,10 +953,12 @@ void Player::_handleUiEvent(const UI::AttackUnitEvent &event)
 {
 	GameObject *target = this->parent.getObjectById(event.target);
 
+	if (!target)
+		return;
 	for (unsigned o : event.indices) {
 		GameObject *obj = this->parent.getObjectById(o);
 
-		if (obj->isSelfDestructing())
+		if (!obj || obj->isSelfDestructing())
 			continue;
 		obj->clearOrders();
 		obj->attack(target, false, false);
@@ -955,7 +972,7 @@ void Player::_handleUiEvent(const UI::StopEvent &event)
 	for (unsigned i : event.indices) {
 		GameObject *obj = this->parent.getObjectById(i);
 
-		if (obj->isSelfDestructing())
+		if (!obj || obj->isSelfDestructing())
 			continue;
 		obj->clearOrders();
 	}
@@ -996,7 +1013,7 @@ void Player::_handleUiEvent(const UI::ScatterEvent &event)
 	for (unsigned i : event.indices) {
 		GameObject *obj = this->parent.getObjectById(i);
 
-		if (obj->isSelfDestructing())
+		if (!obj || obj->isSelfDestructing())
 			continue;
 		obj->clearOrders();
 		obj->scatter();

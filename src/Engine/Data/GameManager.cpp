@@ -1861,8 +1861,11 @@ void GameManager::modUnitInArea(Vector2i rel, Vector2u tileSize, size_t player, 
 
 GameObject *GameManager::getObjectById(unsigned int index)
 {
-	assert_exp(this->_objectMap.contains(index));
-	return this->_objectMap[index];
+	auto it = this->_objectMap.find(index);
+
+	if (it == this->_objectMap.end())
+		return nullptr;
+	return it->second;
 }
 
 GameObject *GameManager::findPickup(size_t owner, MoveReason reason, double dist, GameObject *ignore)
