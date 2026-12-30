@@ -264,6 +264,7 @@ protected:
 		unsigned cooldown;
 	};
 
+	GameObject *_getNextUnit() const;
 	std::optional<CursorAnimation> _getCurrentCursor();
 	void _openEndGameDialog(const std::filesystem::path &path);
 

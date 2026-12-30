@@ -639,6 +639,16 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 				event.indices.push_back(s->index);
 		if (!event.indices.empty())
 			this->_eventQueue.emplace_back(event);
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::N && !ctrl && !shift && !alt && !meta) {
+		GameObject *obj = this->_getNextUnit();
+
+		if (obj != nullptr) {
+			this->state->selectedObjects.clear();
+			this->state->selectedObjects.emplace(obj);
+			this->manager->centerCameraOn(*obj);
+			obj->select();
+		}
 	}
 }
 
@@ -751,6 +761,36 @@ void UI::_loadSelectCorner(unsigned index, const std::string &path)
 void UI::_setCursorMapping(Cursor cursor, const std::string &name)
 {
 	this->_cursorMapping[cursor] = name;
+}
+
+GameObject *UI::_getNextUnit() const
+{
+	auto it = this->ownerState->myObjects.begin();
+
+	if (this->state->selectedObjects.size() == 1) {
+		it = std::ranges::find(this->ownerState->myObjects, *this->state->selectedObjects.begin());
+		if (it == this->ownerState->myObjects.end())
+			it = this->ownerState->myObjects.begin();
+		else
+			++it;
+		if (it == this->ownerState->myObjects.end())
+			it = this->ownerState->myObjects.begin();
+	}
+
+	auto start = it;
+	while (it != this->ownerState->myObjects.end()) {
+		if ((*it)->canMove())
+			return *it;
+		++it;
+	}
+
+	it = this->ownerState->myObjects.begin();
+	while (it != start && it != this->ownerState->myObjects.end()) {
+		if ((*it)->canMove())
+			return *it;
+		++it;
+	}
+	return nullptr;
 }
 
 std::optional<CursorAnimation> UI::_getCurrentCursor()
