@@ -213,6 +213,58 @@ void GameManager::addPlayer(size_t factionIndex, const HSLColor &color, Vector2i
 
 #define SCROLL_SPEED 24
 
+void GameManager::scrollUp()
+{
+	if (game->paused || this->_inputLocked || this->_simulated)
+		return;
+
+	Vector2f visible = this->getVisibleSize();
+
+	this->_cameraTranslate.y -= SCROLL_SPEED;
+	if (this->debugOptions.limitCamera)
+		this->_cameraTranslate.y = std::max<float>(this->_cameraTranslate.y, -UI_TOP_BAR_HEIGHT * guiScale / this->_cameraZoom);
+	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
+}
+
+void GameManager::scrollDown()
+{
+	if (game->paused || this->_inputLocked || this->_simulated)
+		return;
+
+	Vector2f visible = this->getVisibleSize();
+
+	this->_cameraTranslate.y += SCROLL_SPEED;
+	if (this->debugOptions.limitCamera)
+		this->_cameraTranslate.y = std::min<float>(this->_cameraTranslate.y, static_cast<float>(this->_map.grid.gridSize.y - 1) * this->_map.grid.tileSize.y - visible.y);
+	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
+}
+
+void GameManager::scrollLeft()
+{
+	if (game->paused || this->_inputLocked || this->_simulated)
+		return;
+
+	Vector2f visible = this->getVisibleSize();
+
+	this->_cameraTranslate.x -= SCROLL_SPEED;
+	if (this->debugOptions.limitCamera)
+		this->_cameraTranslate.x = std::max<float>(this->_cameraTranslate.x, 0);
+	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
+}
+
+void GameManager::scrollRight()
+{
+	if (game->paused || this->_inputLocked || this->_simulated)
+		return;
+
+	Vector2f visible = this->getVisibleSize();
+
+	this->_cameraTranslate.x += SCROLL_SPEED;
+	if (this->debugOptions.limitCamera)
+		this->_cameraTranslate.x = std::min<float>(this->_cameraTranslate.x, static_cast<float>(this->_map.grid.gridSize.x) * this->_map.grid.tileSize.x - visible.x);
+	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
+}
+
 void GameManager::_checkScroll()
 {
 	if (game->paused || this->_inputLocked)
@@ -2269,6 +2321,9 @@ const GameManager::GameSettings &GameManager::getSettings() const
 
 void GameManager::centerCameraOn(Vector2f target)
 {
+	if (this->_simulated)
+		return;
+
 	Vector2u logical = this->getScreenSize();
 	Vector2f screenSize = {static_cast<float>(logical.x), static_cast<float>(logical.y)};
 	Vector2f size = {

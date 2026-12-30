@@ -872,6 +872,21 @@ void UI::updateRender()
 		this->_settings->setVisible(game->paused);
 	for (auto &c : this->_cursors)
 		c.second.update();
+
+	if (this->_enabled) {
+		// TODO: Hardcoded key
+		if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Numpad1))
+			this->manager->scrollLeft();
+		// TODO: Hardcoded key
+		else if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Numpad3))
+			this->manager->scrollRight();
+		// TODO: Hardcoded key
+		if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Numpad5))
+			this->manager->scrollUp();
+		// TODO: Hardcoded key
+		else if (sf::Keyboard::isKeyPressed(sf::Keyboard::Key::Numpad2))
+			this->manager->scrollDown();
+	}
 }
 
 void UI::_updateCursorNormal()

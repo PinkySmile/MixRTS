@@ -123,6 +123,10 @@ public:
 	[[nodiscard]] TickInput sampleInput(size_t maxEvents);
 	//! While set, edge scrolling does not move the camera.
 	void setInputLocked(bool locked);
+	void scrollUp();
+	void scrollDown();
+	void scrollLeft();
+	void scrollRight();
 
 	//! Screen the game is drawn for. Replay playback forces the recorded player's screen.
 	struct ForcedDisplay {
