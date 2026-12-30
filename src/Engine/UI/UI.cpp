@@ -1428,10 +1428,18 @@ void UI::_setControlGroup(unsigned groupId)
 {
 	auto &group = this->state->controlGroups[groupId];
 
-	for (const GameObject *obj : group)
-		this->state->objectToControl.erase(this->state->objectToControl.find(obj));
+	for (const GameObject *obj : group) {
+		auto it = this->state->objectToControl.find(obj);
+
+		if (it != this->state->objectToControl.end())
+			this->state->objectToControl.erase(it);
+	}
 	group.clear();
 	for (const GameObject *obj : this->state->selectedObjects) {
+		auto it = this->state->objectToControl.find(obj);
+
+		if (it != this->state->objectToControl.end())
+			this->state->controlGroups[it->second].erase(std::ranges::find(this->state->controlGroups[it->second], obj));
 		this->state->objectToControl[obj] = groupId;
 		group.emplace(obj);
 	}

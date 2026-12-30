@@ -37,6 +37,7 @@ cp -r documentation README.md "$OUTPUT"
 	fi
 done
 rm -f mixrts.zip
+rm -f mixrts-windows-dbg-syms.zip
 cd "$OUTPUT"
 zip -r ../mixrts.zip *
 cd -

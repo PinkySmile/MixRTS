@@ -18,7 +18,7 @@ import sys
 
 MAGIC = 0x45544153
 VERSION = 1
-STATE_VERSION = 2
+STATE_VERSION = 4
 NULL_REF = 0xFFFFFFFF
 
 ORDER_NAMES = (
@@ -413,6 +413,8 @@ def compare_object_body(diff, kind, label):
 		diff.u32(f"{prefix}.recoilTimer")
 		diff.boolean(f"{prefix}.fast")
 		compare_anims(diff, f"{prefix}.anims")
+	diff.ref("GameObject::linkParent")
+	compare_refs(diff, "GameObject::linkChildren")
 	compare_anim_grid(diff, "GameObject::_anims")
 	for name in ("_moveAnim", "_fireAnim", "_crouchAnim", "_crawlAnim", "_crawlFireAnim", "_idleAnims", "_harvestAnims"):
 		compare_anims(diff, f"GameObject::{name}")

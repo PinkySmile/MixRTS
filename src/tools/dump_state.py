@@ -261,6 +261,8 @@ def read_object_body(reader, kind):
 			"anims": read_anims(reader),
 		})
 	body["turrets"] = turrets
+	body["linkParent"] = reader.u32()
+	body["linkChildren"] = read_refs(reader)
 	body["anims"] = read_anim_grid(reader)
 	for name in ("moveAnim", "fireAnim", "crouchAnim", "crawlAnim", "crawlFireAnim", "idleAnims", "harvestAnims"):
 		body[name] = read_anims(reader)
@@ -539,7 +541,7 @@ FLOAT_FIELDS = {
 DOUBLE_FIELDS = {"cachedDist", "pickupDistMin", "dist"}
 REF_FIELDS = {
 	"map", "owner", "originalOwner", "pickup", "lastResourceDump", "parent",
-	"target", "ignore", "state",
+	"target", "ignore", "state", "linkParent",
 }
 
 
@@ -650,6 +652,11 @@ def collect_refs(state, index):
 			for ref_index, ref in enumerate(refs):
 				if ref == index:
 					found.append(f"{prefix}.connections[{side}][{ref_index}]")
+		if obj["linkParent"] == index:
+			found.append(f"{prefix}.linkParent")
+		for ref_index, ref in enumerate(obj["linkChildren"]):
+			if ref == index:
+				found.append(f"{prefix}.linkChildren[{ref_index}]")
 		if obj.get("initOrders"):
 			for order_index, order in enumerate(obj["initOrders"]):
 				order_refs(order, f"{prefix}.initOrders[{order_index}]", found, index)
