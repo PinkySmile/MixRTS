@@ -1151,6 +1151,17 @@ sf::FloatRect GameManager::getScreenViewportSf() const
 	};
 }
 
+sf::FloatRect GameManager::getCameraViewport() const
+{
+	return {
+		{
+			this->_cameraTranslate.x,
+			this->_cameraTranslate.y + UI_TOP_BAR_HEIGHT * guiScale / this->_cameraZoom
+		},
+		this->getVisibleSize()
+	};
+}
+
 tgui::FloatRect GameManager::getScreenViewportTgui() const
 {
 	sf::FloatRect viewport = this->getScreenViewportSf();

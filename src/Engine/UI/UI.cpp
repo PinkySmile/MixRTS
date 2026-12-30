@@ -568,6 +568,7 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 				event.indices.push_back(s->index);
 			this->_eventQueue.emplace_front(event);
 		}
+	// TODO: Hardcoded key
 	} else if (sf::Keyboard::Key::Num0 <= key && key <= sf::Keyboard::Key::Num9) {
 		unsigned groupId = static_cast<unsigned>(key) - static_cast<unsigned>(sf::Keyboard::Key::Num0);
 
@@ -577,6 +578,19 @@ void UI::onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bo
 			this->_addToControlGroup(groupId);
 		else
 			this->_selectControlGroup(groupId);
+	// TODO: Hardcoded key
+	} else if (key == sf::Keyboard::Key::E && !ctrl && !shift && !alt && !meta) {
+		sf::FloatRect rect = this->manager->getCameraViewport();
+
+		this->_objectBuffer.clear();
+		this->manager->getObjectsInArea(rect.position, rect.size, this->_objectBuffer, true, [this](const GameObject *obj){
+			return this->owner->state.index == obj->owner->state.index && obj->canMove();
+		});
+		this->state->selectedObjects.clear();
+		for (const GameObject *obj : this->_objectBuffer)
+			this->state->selectedObjects.emplace(obj);
+		if (!this->state->selectedObjects.empty())
+			(*this->state->selectedObjects.begin())->select();
 	}
 }
 

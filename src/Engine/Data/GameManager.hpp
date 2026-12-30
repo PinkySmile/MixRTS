@@ -142,6 +142,8 @@ public:
 	//! Letterbox rectangle of the logical screen inside the window, in 0..1. Full window when nothing is forced.
 	[[nodiscard]] tgui::FloatRect getScreenViewportTgui() const;
 	[[nodiscard]] sf::FloatRect getScreenViewportSf() const;
+	//! World rectangle the player can see, below the top bar and left of the sidebar.
+	[[nodiscard]] sf::FloatRect getCameraViewport() const;
 	//! Pixel view of the logical screen, placed on the letterbox viewport.
 	[[nodiscard]] sf::View makeScreenView() const;
 	//! Replaces the live mouse and keys. Empty returns to the real devices.
