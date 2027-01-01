@@ -534,6 +534,7 @@ if (NOT NO_TEST)
 		tests/GameNetTests.cpp
 		tests/TransportTests.cpp
 		tests/SpectatorTests.cpp
+		tests/pathfinding/AStarTests.cpp
 		tests/main.cpp
 	)
 	target_compile_definitions(MixRTS-tests PRIVATE MOCK)
