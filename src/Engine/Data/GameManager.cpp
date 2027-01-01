@@ -2170,7 +2170,7 @@ void GameManager::weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f p
 			if (!promote) {
 				auto &current = this->_map.metadata.resources.at(res);
 
-				if (current.lots == GRID_RESOURCE_COUNT(attr) - 1)
+				if (GRID_RESOURCE_COUNT(attr) >= current.lots - 1)
 					promote = true;
 				else
 					attr += 1 << GRIDMASK_RESOURCE_COUNT_OFFSET;
