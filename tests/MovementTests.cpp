@@ -23,6 +23,7 @@
 #include "Data/GameManager.hpp"
 #include "Data/Map.hpp"
 #include "Data/GridMask.hpp"
+#include "Data/FindPath.hpp"
 
 namespace {
 
@@ -697,4 +698,219 @@ TEST_F(BlobMovementTests, CrusherKilledByCrushWeaponLeavesTheGridUsable)
 			arrived = i;
 	}
 	EXPECT_GE(arrived, 0) << "The lane stayed blocked after the harvester died";
+}
+
+namespace {
+
+bool tileIsStatic(const MapState &map, Vector2i tile)
+{
+	auto &grid = map.pathFindingGrid;
+
+	if (tile.x < 0 || tile.y < 0)
+		return true;
+	if (tile.x >= static_cast<int>(grid.gridSize.x) || tile.y >= static_cast<int>(grid.gridSize.y))
+		return true;
+	return PFGRIDMASK_IS_STATIC(grid.grid[tile.x + tile.y * grid.gridSize.x]);
+}
+
+bool tileHasPassFlags(const MapState &map, Vector2i tile, uint32_t passFlags)
+{
+	if (tile.x < 0 || tile.y < 0)
+		return false;
+	if (tile.x >= static_cast<int>(map.gridSize.x) || tile.y >= static_cast<int>(map.gridSize.y))
+		return false;
+	return (map.grid[tile.x + tile.y * map.gridSize.x] & passFlags) != 0;
+}
+
+//! True once \a obj has left its starting rest position and is between tiles.
+bool waitUntilMidStep(const std::function<void()> &tick, GameObject *obj, Vector2i startPos, unsigned maxTicks = 800)
+{
+	for (unsigned i = 0; i < maxTicks; i++) {
+		tick();
+		if (obj->getPosition() != startPos)
+			return true;
+	}
+	return false;
+}
+
+//! Ticks until \a obj stays on the same pixel for a few frames, or \a maxTicks run out.
+void waitUntilSettled(const std::function<void()> &tick, GameObject *obj, unsigned maxTicks = 800)
+{
+	Vector2i last = obj->getPosition();
+	unsigned stable = 0;
+
+	for (unsigned i = 0; i < maxTicks && stable < 8; i++) {
+		tick();
+		if (obj->getPosition() == last)
+			stable++;
+		else {
+			stable = 0;
+			last = obj->getPosition();
+		}
+	}
+}
+
+//! 3x3 of passable tiles, with a wall between start (left) and dest (right)
+//! so the first step of the path is a detour rather than a step toward dest.
+struct Detour {
+	Vector2i start;
+	Vector2i dest;
+	Vector2i wall;
+};
+
+Detour buildDetour(GameManager &manager, Player &wallOwner, MapState &map, uint32_t passFlags)
+{
+	Vector2i origin = findFreePassableTile(manager, map, findResourceTile(map), 4, {3, 3}, passFlags);
+	Detour detour{
+		.start = origin,
+		.dest = origin + Vector2i{2, 0},
+		.wall = origin + Vector2i{1, 0}
+	};
+
+	if (!manager.spawnObject(wallOwner.state.index, map.topLeftCoordToAbs(detour.wall), "", "test:target"))
+		throw std::runtime_error("Cannot spawn detour wall");
+	return detour;
+}
+
+void expectSettledOnHeldTile(const MapState &map, GameObject *obj, uint32_t passFlags)
+{
+	Vector2i tile = obj->getOccupiedTile();
+
+	EXPECT_TRUE(tileHasPassFlags(map, tile, passFlags)) << "Unit settled on impassable tile " << tile.x << "," << tile.y;
+	EXPECT_FALSE(tileIsStatic(map, tile)) << "Unit settled on a wall tile " << tile.x << "," << tile.y;
+	EXPECT_EQ(map.absToTileCoord(obj->getPosition() + obj->getSize().to<int>() / 2), tile)
+		<< "Unit is not standing on the tile it holds";
+}
+
+}
+
+//! Stop a trike in the middle of a detour step. It must finish onto the tile
+//! it already reserved, not snap toward the original destination.
+TEST_F(GameFixture, FinishMovementOnDetourSettlesOnReservedTile)
+{
+	MapState &map = *this->getMcv()->map;
+	Detour detour = buildDetour(*this->manager, *this->player, map, GRIDMASK_VEHICLES_CAN_PASS);
+	GameObject *trike = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, detour.start), "", "d2k:trik");
+
+	ASSERT_NE(trike, nullptr);
+	trike->clearOrders();
+	this->focusCamera({FocusRegion::tiles(map, detour.start, {3, 3})});
+
+	Vector2i startPos = trike->getPosition();
+
+	trike->moveTo(tileCenterAbs(map, detour.dest), MOVEREASON_MOVE_COMMAND);
+	ASSERT_TRUE(waitUntilMidStep([this] { this->tick(); }, trike, startPos)) << "The trike never started moving";
+
+	Vector2i reserved = trike->getOccupiedTile();
+
+	trike->clearOrders();
+	waitUntilSettled([this] { this->tick(); }, trike);
+
+	EXPECT_EQ(trike->getOccupiedTile(), reserved) << "The trike left the tile it was stepping into";
+	EXPECT_EQ(trike->getPosition(), restingPosition(map, *trike, reserved)) << "The trike should have finished its step and stopped";
+	expectSettledOnHeldTile(map, trike, GRIDMASK_VEHICLES_CAN_PASS);
+}
+
+//! Same detour interrupt, but the wrong snap neighbour is a wall. The trike
+//! must never occupy that wall tile.
+TEST_F(GameFixture, FinishMovementOnDetourDoesNotClipIntoWall)
+{
+	MapState &map = *this->getMcv()->map;
+	Detour detour = buildDetour(*this->manager, *this->player, map, GRIDMASK_VEHICLES_CAN_PASS);
+	GameObject *trike = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, detour.start), "", "d2k:trik");
+
+	ASSERT_NE(trike, nullptr);
+	trike->clearOrders();
+	this->focusCamera({FocusRegion::tiles(map, detour.start, {3, 3})});
+
+	Vector2i startPos = trike->getPosition();
+
+	trike->moveTo(tileCenterAbs(map, detour.dest), MOVEREASON_MOVE_COMMAND);
+	ASSERT_TRUE(waitUntilMidStep([this] { this->tick(); }, trike, startPos)) << "The trike never started moving";
+	trike->clearOrders();
+
+	bool enteredWall = false;
+
+	for (unsigned i = 0; i < 800; i++) {
+		this->tick();
+		if (trike->getOccupiedTile() == detour.wall || tileIsStatic(map, trike->getOccupiedTile()))
+			enteredWall = true;
+		if (trike->getPosition() == restingPosition(map, *trike, trike->getOccupiedTile()) && i > 8)
+			break;
+	}
+
+	EXPECT_FALSE(enteredWall) << "The trike clipped into a wall while finishing its step";
+	expectSettledOnHeldTile(map, trike, GRIDMASK_VEHICLES_CAN_PASS);
+	EXPECT_EQ(trike->getPosition(), restingPosition(map, *trike, trike->getOccupiedTile()));
+}
+
+//! Interrupt a detour step while another trike sits on a neighbour of the
+//! start tile. The two units must never hold the same tile.
+TEST_F(GameFixture, FinishMovementOnDetourDoesNotEnterOccupiedTile)
+{
+	MapState &map = *this->getMcv()->map;
+	Detour detour = buildDetour(*this->manager, *this->player, map, GRIDMASK_VEHICLES_CAN_PASS);
+	Vector2i blockerTile = detour.start + Vector2i{1, 1};
+	GameObject *trike = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, detour.start), "", "d2k:trik");
+	GameObject *blocker = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, blockerTile), "", "d2k:trik");
+
+	ASSERT_NE(trike, nullptr);
+	ASSERT_NE(blocker, nullptr);
+	trike->clearOrders();
+	blocker->clearOrders();
+	this->focusCamera({trike, blocker, FocusRegion::tiles(map, detour.start, {3, 3})});
+
+	Vector2i startPos = trike->getPosition();
+
+	trike->moveTo(tileCenterAbs(map, detour.dest), MOVEREASON_MOVE_COMMAND);
+	ASSERT_TRUE(waitUntilMidStep([this] { this->tick(); }, trike, startPos)) << "The trike never started moving";
+	trike->clearOrders();
+
+	bool shared = false;
+
+	for (unsigned i = 0; i < 800; i++) {
+		this->tick();
+		if (trike->getOccupiedTile() == blocker->getOccupiedTile())
+			shared = true;
+		if (trike->getPosition() == restingPosition(map, *trike, trike->getOccupiedTile()) && i > 8)
+			break;
+	}
+
+	EXPECT_FALSE(shared) << "The moving trike entered the tile held by the other trike";
+	EXPECT_EQ(blocker->getOccupiedTile(), blockerTile);
+	EXPECT_NE(trike->getOccupiedTile(), blockerTile);
+	expectSettledOnHeldTile(map, trike, GRIDMASK_VEHICLES_CAN_PASS);
+}
+
+//! Infantry change stack slot while stepping, so the finish snap has to use
+//! the reserved tile and the slot offset rather than a vehicle rest position.
+TEST_F(GameFixture, FinishMovementInfantrySettlesOnReservedTile)
+{
+	MapState &map = *this->getMcv()->map;
+	Detour detour = buildDetour(*this->manager, *this->player, map, GRIDMASK_INFANTRY_CAN_PASS);
+	GameObject *rifle = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, detour.start), "", "d2k:rifl");
+
+	ASSERT_NE(rifle, nullptr);
+	ASSERT_TRUE(rifle->isStackable());
+	rifle->clearOrders();
+	this->focusCamera({FocusRegion::tiles(map, detour.start, {3, 3})});
+
+	Vector2i startPos = rifle->getPosition();
+
+	rifle->moveTo(tileCenterAbs(map, detour.dest), MOVEREASON_MOVE_COMMAND);
+	ASSERT_TRUE(waitUntilMidStep([this] { this->tick(); }, rifle, startPos)) << "The rifleman never started moving";
+
+	Vector2i reserved = rifle->getOccupiedTile();
+
+	rifle->clearOrders();
+	waitUntilSettled([this] { this->tick(); }, rifle);
+
+	EXPECT_EQ(rifle->getOccupiedTile(), reserved) << "The rifleman left the tile it was stepping into";
+	EXPECT_NE(rifle->getOccupiedTile(), detour.wall);
+	expectSettledOnHeldTile(map, rifle, GRIDMASK_INFANTRY_CAN_PASS);
+
+	Vector2i settled = rifle->getPosition();
+
+	this->tick(10);
+	EXPECT_EQ(rifle->getPosition(), settled) << "The rifleman should have stopped after finishing its step";
 }

@@ -2770,26 +2770,21 @@ bool GameObject::_updateOrder(const WaitPickupOrder &order)
 
 bool GameObject::_updateOrder(const FinishMovementOrder &)
 {
-	if (!this->_boundToGrid || this->_pathCache.empty())
+	if (!this->_boundToGrid)
 		return true;
 
-	Vector2f center = this->_getTileOffsetFromCenter();
-	Vector2f pos = this->_position - center - this->map->tileSize / 2;
-	float x = std::fmod(pos.x, this->map->tileSize.x);
-	float y = std::fmod(pos.y, this->map->tileSize.y);
+	Vector2i tileCenter = this->map->topLeftCoordToAbs(this->_occupiedTile) + this->map->tileSize / 2;
+	Vector2f rest = tileCenter + this->_getTileOffsetFromCenter();
 
-	if (x == 0 && y == 0)
+	if (this->_position == rest) {
+		this->_pathCache.clear();
 		return true;
-	this->_pathCache.erase(this->_pathCache.begin() + 1, this->_pathCache.end());
+	}
 
-	Vector2u p = this->_pathCache.back() - this->map->tileSize / 2;
-	Vector2f diff = p - pos;
-
-	// TODO: Handle non-square grids
-	diff.x = std::fmod(diff.x, this->map->tileSize.x);
-	diff.y = std::fmod(diff.y, this->map->tileSize.y);
-	this->_cachedDest = pos + diff;
-	this->_pathCache.front() = this->_cachedDest + this->map->tileSize / 2;
+	this->_cachedDest = this->map->topLeftCoordToAbs(this->_occupiedTile);
+	this->_pathCache.clear();
+	this->_pathCache.push_back(tileCenter);
+	this->_pathCached = true;
 	return this->_updateOrder(MoveOrder{
 		.destination = this->_cachedDest,
 		.reason = MOVEREASON_FINISH_MOVE,
