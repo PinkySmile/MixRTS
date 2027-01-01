@@ -1661,9 +1661,9 @@ BlockerClearResult GameObject::_clearBlockers(const std::vector<GameObject *> &b
 		return BLOCKERS_NONE;
 
 	std::vector<GameObject *> allies;
-	std::vector<GameObject *> crushables;
 	bool anyMovable = false;
 	bool stuck = false;
+	bool ignoredCrushable = false;
 
 	for (auto *b : blockers) {
 		if (!b->canMove())
@@ -1672,7 +1672,7 @@ BlockerClearResult GameObject::_clearBlockers(const std::vector<GameObject *> &b
 		if (b->owner->state.team == this->owner->state.team)
 			allies.push_back(b);
 		else if (allowCrush && this->_canCrush && b->isCrushable())
-			crushables.push_back(b);
+			ignoredCrushable = true;
 		else
 			stuck = true;
 	}
@@ -1695,11 +1695,27 @@ BlockerClearResult GameObject::_clearBlockers(const std::vector<GameObject *> &b
 			stuck = true;
 	if (stuck && !asked)
 		return BLOCKERS_STUCK;
-	for (auto *b : crushables)
-		b->crushedBy(this);
 	if (asked)
 		return BLOCKERS_ASKED;
-	return BLOCKERS_CRUSHED;
+	if (ignoredCrushable)
+		return BLOCKERS_CRUSHED;
+	return BLOCKERS_NONE;
+}
+
+void GameObject::_crushUnitsOnCurrentTile()
+{
+	if (!this->_canCrush || !this->_boundToGrid || this->_altitude != 0 || this->_tileReserved || this->isDead())
+		return;
+
+	std::vector<GameObject *> blockers = this->_findTileBlockers(this->_gridPos, nullptr);
+
+	for (auto *b : blockers) {
+		if (b->isDead() || !b->isCrushable())
+			continue;
+		if (b->owner->state.team == this->owner->state.team)
+			continue;
+		b->crushedBy(this);
+	}
 }
 
 bool GameObject::_isLeavingTile(Vector2i tile) const
@@ -1773,20 +1789,16 @@ CollisionResolution GameObject::_resolveGridCollision(bool ignoreSolid, const Ga
 		return COLLISION_WAIT;
 	}
 
-	// Final destination: never push whoever is there. Crush it if we can,
-	// wait if it's about to leave, otherwise give up and stop next to it.
+	// Final destination: never push whoever is there. Walk onto crushable
+	// enemies if we can (they are crushed on landing), wait if it's about
+	// to leave, otherwise give up and stop next to it.
 	if (nextTile == this->map->absToTileCoord(this->_cachedDest)) {
 		std::vector<GameObject *> blockers = this->_findTileBlockers(nextTile, ignoreObject);
 
 		if (blockers.empty())
 			return COLLISION_PROCEED;
-		if (this->canStandOn(nextTile)) {
-			// Everyone on the tile goes at once.
-			for (auto *b : blockers)
-				if (b->isCrushable())
-					b->crushedBy(this);
+		if (this->canStandOn(nextTile))
 			return COLLISION_PROCEED;
-		}
 		// It's only worth waiting if every one of them is leaving.
 		if (std::ranges::all_of(blockers, [nextTile](const GameObject *b){ return b->_isLeavingTile(nextTile); })) {
 			this->blockTimer = 1;
@@ -2170,7 +2182,7 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 		break;
 	}
 
-	// A crush weapon may have killed us while clearing the way. Reserving the
+	// Something may have killed us while resolving the collision. Reserving the
 	// next tile now would put a dead unit back on the pathfinding grid.
 	if (this->isDead())
 		return MOVE_DONE;
@@ -2227,6 +2239,10 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 		this->_pathCache.pop_back();
 	}
 	this->setPosition(pos);
+	this->_crushUnitsOnCurrentTile();
+	// A crush weapon may have killed us while landing on the tile.
+	if (this->isDead())
+		return MOVE_DONE;
 	return MOVE_IN_PROGRESS;
 }
 

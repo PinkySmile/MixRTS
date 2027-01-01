@@ -518,8 +518,8 @@ TEST_F(BlobMovementTests, StackableAllyPushesWholeBlobAtOnce)
 }
 
 //! An enemy harvester (that can crush) goes through 5 stackable units: all 5
-//! have to be crushed at the same time, and not just the first one before
-//! driving over the other four.
+//! have to be crushed at the same time, once the harvester has landed on
+//! their tile, and not just the first one before driving over the other four.
 TEST_F(BlobMovementTests, EnemyCrusherCrushesWholeBlobAtOnce)
 {
 	this->setupBlob();
@@ -532,28 +532,42 @@ TEST_F(BlobMovementTests, EnemyCrusherCrushesWholeBlobAtOnce)
 	ASSERT_EQ(crusher->getOccupiedTile(), this->lane[0]);
 
 	std::array<int, BLOB_SIZE> crushedAt;
-	int enteredAt = -1;
+	int reservedAt = -1;
+	int landedAt = -1;
+	Vector2i blobRest = restingPosition(this->map(), *crusher, this->lane[1]);
 
 	crushedAt.fill(-1);
-	for (int i = 0; i < 1500 && enteredAt < 0; i++) {
+	for (int i = 0; i < 1500 && landedAt < 0; i++) {
 		this->tick();
-		for (size_t j = 0; j < BLOB_SIZE; j++)
+
+		bool reserved = crusher->getOccupiedTile() == this->lane[1];
+		bool landed = reserved && crusher->getPosition() == blobRest;
+
+		if (reservedAt < 0 && reserved)
+			reservedAt = i;
+		if (landed)
+			landedAt = i;
+		for (size_t j = 0; j < BLOB_SIZE; j++) {
 			// Crushed units get removed some ticks after: never look at one again once crushed.
 			if (crushedAt[j] < 0 && this->blob[j]->getHealth() == 0)
 				crushedAt[j] = i;
-		if (crusher->getOccupiedTile() == this->lane[1])
-			enteredAt = i;
+			if (!reserved) {
+				EXPECT_GT(this->blob[j]->getHealth(), 0) << "Unit " << j << " of the blob was crushed before the harvester started stepping onto the tile";
+			}
+		}
 	}
 
 	for (size_t j = 0; j < BLOB_SIZE; j++)
 		EXPECT_GE(crushedAt[j], 0) << "Unit " << j << " of the blob was never crushed";
-	ASSERT_GE(enteredAt, 0) << "The crusher never went through the blob";
+	ASSERT_GE(reservedAt, 0) << "The crusher never reserved the blob tile";
+	ASSERT_GE(landedAt, 0) << "The crusher never landed on the blob tile";
 
 	int first = *std::ranges::min_element(crushedAt);
 	int last = *std::ranges::max_element(crushedAt);
 
 	EXPECT_EQ(first, last) << "The whole blob should be crushed at once (first one at tick " << first << ", last one at tick " << last << ")";
-	EXPECT_LE(last, enteredAt) << "The crusher went in before the whole blob was crushed";
+	EXPECT_GE(first, reservedAt) << "The blob was crushed before the crusher started stepping onto the tile";
+	EXPECT_LE(last, landedAt) << "The blob should already be crushed once the crusher has landed on the tile (landed at tick " << landedAt << ", crushed at tick " << last << ")";
 }
 
 //! A crush weapon hits only the crusher, for its full damage (distance 0, so the

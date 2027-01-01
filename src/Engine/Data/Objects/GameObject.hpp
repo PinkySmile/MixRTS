@@ -153,7 +153,7 @@ enum CollisionResolution {
 enum BlockerClearResult {
 	BLOCKERS_NONE,      // Nothing is in the way.
 	BLOCKERS_IMMOVABLE, // Only things that can't move (buildings...) are in the way.
-	BLOCKERS_CRUSHED,   // Everything in the way has been crushed.
+	BLOCKERS_CRUSHED,   // Everything in the way will be crushed once we land on the tile.
 	BLOCKERS_ASKED,     // The units in the way have been asked to move aside: wait for them.
 	BLOCKERS_STUCK      // Something in the way can neither be crushed nor pushed.
 };
@@ -830,9 +830,12 @@ protected:
 	[[nodiscard]] std::vector<GameObject *> _findBlockingUnits(Vector2i absPos, Vector2u size, const GameObject *ignoreObject) const;
 	//! Finds everything that holds \a tile in the pathfinding grid (units that reserved it included).
 	[[nodiscard]] std::vector<GameObject *> _findTileBlockers(Vector2i tile, const GameObject *ignoreObject) const;
-	//! Gets rid of all the \a blockers at once: allied units are asked to move aside and
-	//! enemy ones are crushed (when \a allowCrush is set and we are able to).
+	//! Gets rid of all the \a blockers at once: allied units are asked to move aside.
+	//! Enemy crushable units are ignored when \a allowCrush is set and we can crush
+	//! (they are crushed later, once we land on the tile).
 	BlockerClearResult _clearBlockers(const std::vector<GameObject *> &blockers, bool allowCrush);
+	//! Crushes every enemy crushable unit on the tile we just landed on.
+	void _crushUnitsOnCurrentTile();
 	//! Whether this unit is on its way somewhere other than \a tile (so it will free it up).
 	[[nodiscard]] bool _isLeavingTile(Vector2i tile) const;
 	void _reserveTile(Vector2i tile);
