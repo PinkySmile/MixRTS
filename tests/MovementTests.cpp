@@ -953,3 +953,209 @@ TEST_F(GameFixture, InfantryStraightMoveReservesAdjacentTile)
 	EXPECT_EQ(mover->getOccupiedTile(), dest);
 	EXPECT_EQ(holder->getOccupiedTile(), start);
 }
+
+namespace {
+
+struct LineDetour {
+	Vector2i moverStart;
+	Vector2i blocker;
+	Vector2i dest;
+};
+
+LineDetour findLineDetour(GameManager &manager, MapState &map, uint32_t passFlags)
+{
+	Vector2i origin = findFreePassableTile(manager, map, findResourceTile(map), 4, {3, 3}, passFlags);
+
+	return {
+		.moverStart = origin + Vector2i{0, 1},
+		.blocker = origin + Vector2i{1, 1},
+		.dest = origin + Vector2i{2, 1}
+	};
+}
+
+void waitUntilOccupied(const std::function<void()> &tick, GameObject *obj, Vector2i tile, unsigned maxTicks = 2000)
+{
+	for (unsigned i = 0; i < maxTicks; i++) {
+		tick();
+		if (obj->getOccupiedTile() == tile)
+			return;
+	}
+}
+
+}
+
+//! A vehicle should walk around a stationary allied vehicle instead of asking
+//! it to move aside, when there is room to go around.
+TEST_F(GameFixture, VehiclePathsAroundAllyWhenDetourExists)
+{
+	MapState &map = *this->getMcv()->map;
+	LineDetour line = findLineDetour(*this->manager, map, GRIDMASK_VEHICLES_CAN_PASS);
+	GameObject *blocker = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, line.blocker), "", "d2k:trik");
+	GameObject *mover = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, line.moverStart), "", "d2k:trik");
+
+	ASSERT_NE(blocker, nullptr);
+	ASSERT_NE(mover, nullptr);
+	blocker->clearOrders();
+	mover->clearOrders();
+	this->focusCamera({blocker, mover, FocusRegion::tiles(map, line.moverStart, {3, 3})});
+	mover->moveTo(tileCenterAbs(map, line.dest), MOVEREASON_MOVE_COMMAND);
+
+	bool blockerMoved = false;
+	bool leftStraightLine = false;
+
+	for (unsigned i = 0; i < 1500; i++) {
+		this->tick();
+		if (blocker->getOccupiedTile() != line.blocker)
+			blockerMoved = true;
+		if (mover->getOccupiedTile().y != line.moverStart.y)
+			leftStraightLine = true;
+		if (mover->getOccupiedTile() == line.dest && mover->getPosition() == restingPosition(map, *mover, line.dest))
+			break;
+	}
+
+	EXPECT_FALSE(blockerMoved) << "The allied vehicle was asked to move even though a detour existed";
+	EXPECT_TRUE(leftStraightLine) << "The mover stayed on the blocked straight line";
+	EXPECT_EQ(mover->getOccupiedTile(), line.dest);
+	EXPECT_EQ(blocker->getOccupiedTile(), line.blocker);
+}
+
+//! Same detour, but the unit in the way is an enemy vehicle that cannot be crushed.
+TEST_F(GameFixture, VehiclePathsAroundEnemyWhenDetourExists)
+{
+	MapState &map = *this->getMcv()->map;
+	this->manager->addPlayer(1, HSLColor{0, 800, 750}, this->manager->getLoadedMap().startAreas.at(1).to<int>(), 1);
+	this->player = &this->manager->getPlayers()[0];
+	Player *enemy = &this->manager->getPlayers()[1];
+	LineDetour line = findLineDetour(*this->manager, map, GRIDMASK_VEHICLES_CAN_PASS);
+	GameObject *blocker = this->manager->spawnObject(enemy->state.index, tileCenterAbs(map, line.blocker), "", "d2k:trik");
+	GameObject *mover = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, line.moverStart), "", "d2k:trik");
+
+	ASSERT_NE(blocker, nullptr);
+	ASSERT_NE(mover, nullptr);
+	blocker->clearOrders();
+	mover->clearOrders();
+	blocker->execCb([] { return false; });
+	this->focusCamera({blocker, mover, FocusRegion::tiles(map, line.moverStart, {3, 3})});
+	mover->moveTo(tileCenterAbs(map, line.dest), MOVEREASON_MOVE_COMMAND);
+	waitUntilOccupied([this] { this->tick(); }, mover, line.dest);
+
+	EXPECT_EQ(mover->getOccupiedTile(), line.dest) << "The mover got stuck on the enemy vehicle instead of walking around";
+	EXPECT_EQ(blocker->getOccupiedTile(), line.blocker);
+	EXPECT_EQ(blocker->getHealth(), blocker->getMaxHealth());
+}
+
+//! Infantry can share a tile with other infantry, but a vehicle still occupies
+//! the whole tile. The rifleman has to walk around an allied trike instead of
+//! asking it to move.
+TEST_F(GameFixture, InfantryPathsAroundAllyVehicleWhenDetourExists)
+{
+	MapState &map = *this->getMcv()->map;
+	LineDetour line = findLineDetour(*this->manager, map, GRIDMASK_VEHICLES_CAN_PASS | GRIDMASK_INFANTRY_CAN_PASS);
+	GameObject *blocker = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, line.blocker), "", "d2k:trik");
+	GameObject *mover = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, line.moverStart), "", "d2k:rifl");
+
+	ASSERT_NE(blocker, nullptr);
+	ASSERT_NE(mover, nullptr);
+	ASSERT_TRUE(mover->isStackable());
+	blocker->clearOrders();
+	mover->clearOrders();
+	this->focusCamera({blocker, mover, FocusRegion::tiles(map, line.moverStart, {3, 3})});
+	mover->moveTo(tileCenterAbs(map, line.dest), MOVEREASON_MOVE_COMMAND);
+
+	bool blockerMoved = false;
+	bool leftStraightLine = false;
+
+	for (unsigned i = 0; i < 1500; i++) {
+		this->tick();
+		if (blocker->getOccupiedTile() != line.blocker)
+			blockerMoved = true;
+		if (mover->getOccupiedTile().y != line.moverStart.y)
+			leftStraightLine = true;
+		if (mover->getOccupiedTile() == line.dest)
+			break;
+	}
+	waitUntilSettled([this] { this->tick(); }, mover);
+
+	EXPECT_FALSE(blockerMoved) << "The allied vehicle was asked to move even though a detour existed";
+	EXPECT_TRUE(leftStraightLine) << "The rifleman stayed on the blocked straight line";
+	EXPECT_EQ(mover->getOccupiedTile(), line.dest);
+	EXPECT_EQ(blocker->getOccupiedTile(), line.blocker);
+	expectSettledOnHeldTile(map, mover, GRIDMASK_INFANTRY_CAN_PASS);
+}
+
+//! An enemy vehicle cannot be pushed or crushed by infantry, so the rifleman
+//! has to walk around it.
+TEST_F(GameFixture, InfantryPathsAroundEnemyVehicleWhenDetourExists)
+{
+	MapState &map = *this->getMcv()->map;
+	this->manager->addPlayer(1, HSLColor{0, 800, 750}, this->manager->getLoadedMap().startAreas.at(1).to<int>(), 1);
+	this->player = &this->manager->getPlayers()[0];
+	Player *enemy = &this->manager->getPlayers()[1];
+	LineDetour line = findLineDetour(*this->manager, map, GRIDMASK_VEHICLES_CAN_PASS | GRIDMASK_INFANTRY_CAN_PASS);
+	GameObject *blocker = this->manager->spawnObject(enemy->state.index, tileCenterAbs(map, line.blocker), "", "d2k:trik");
+	GameObject *mover = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, line.moverStart), "", "d2k:rifl");
+
+	ASSERT_NE(blocker, nullptr);
+	ASSERT_NE(mover, nullptr);
+	blocker->clearOrders();
+	mover->clearOrders();
+	blocker->execCb([] { return false; });
+	this->focusCamera({blocker, mover, FocusRegion::tiles(map, line.moverStart, {3, 3})});
+	mover->moveTo(tileCenterAbs(map, line.dest), MOVEREASON_MOVE_COMMAND);
+
+	bool leftStraightLine = false;
+
+	for (unsigned i = 0; i < 1500; i++) {
+		this->tick();
+		if (mover->getOccupiedTile().y != line.moverStart.y)
+			leftStraightLine = true;
+		if (mover->getOccupiedTile() == line.dest)
+			break;
+	}
+	waitUntilSettled([this] { this->tick(); }, mover);
+
+	EXPECT_TRUE(leftStraightLine) << "The rifleman stayed on the blocked straight line";
+	EXPECT_EQ(mover->getOccupiedTile(), line.dest) << "The rifleman got stuck on the enemy vehicle instead of walking around";
+	EXPECT_EQ(blocker->getOccupiedTile(), line.blocker);
+	EXPECT_EQ(blocker->getHealth(), blocker->getMaxHealth());
+	expectSettledOnHeldTile(map, mover, GRIDMASK_INFANTRY_CAN_PASS);
+}
+
+//! A crusher still drives through crushable enemies instead of walking around.
+TEST_F(GameFixture, CrusherStillDrivesThroughCrushableEnemyWhenDetourExists)
+{
+	MapState &map = *this->getMcv()->map;
+	this->manager->addPlayer(1, HSLColor{0, 800, 750}, this->manager->getLoadedMap().startAreas.at(1).to<int>(), 1);
+	this->player = &this->manager->getPlayers()[0];
+	Player *enemy = &this->manager->getPlayers()[1];
+	LineDetour line = findLineDetour(*this->manager, map, GRIDMASK_VEHICLES_CAN_PASS | GRIDMASK_INFANTRY_CAN_PASS);
+	GameObject *blocker = this->manager->spawnObject(enemy->state.index, tileCenterAbs(map, line.blocker), "", "d2k:rifl");
+	GameObject *mover = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, line.moverStart), "", "d2k:harv");
+
+	ASSERT_NE(blocker, nullptr);
+	ASSERT_NE(mover, nullptr);
+	ASSERT_TRUE(blocker->isCrushable());
+	blocker->clearOrders();
+	mover->clearOrders();
+	blocker->execCb([] { return false; });
+	this->focusCamera({blocker, mover, FocusRegion::tiles(map, line.moverStart, {3, 3})});
+	mover->moveTo(tileCenterAbs(map, line.dest), MOVEREASON_MOVE_COMMAND);
+
+	bool crushed = false;
+	bool leftStraightLine = false;
+
+	for (unsigned i = 0; i < 2000; i++) {
+		this->tick();
+		if (blocker->getHealth() == 0)
+			crushed = true;
+		if (mover->getOccupiedTile().y != line.moverStart.y)
+			leftStraightLine = true;
+		if (mover->getOccupiedTile() == line.dest && mover->getPosition() == restingPosition(map, *mover, line.dest))
+			break;
+	}
+
+	EXPECT_TRUE(crushed) << "The harvester walked around instead of crushing the enemy infantry";
+	EXPECT_FALSE(leftStraightLine) << "The harvester left the straight line instead of crushing through";
+	EXPECT_EQ(mover->getOccupiedTile(), line.dest);
+}
+

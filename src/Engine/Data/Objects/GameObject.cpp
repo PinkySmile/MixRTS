@@ -1381,9 +1381,10 @@ static float GetTileCostMovableUnits(Vector2i p, void *ctx)
 			} else if (!octx->stackable) {
 				if (stackCount != 0 || PFGRIDMASK_FREE_NB(attrs) != 0)
 					cost += PATH_UNIT_PENALTY;
-			} else {
-				if (stackCount >= PATHFINDING_STACK_LIMIT)
-					cost += PATH_UNIT_PENALTY;
+			} else if (PFGRIDMASK_FREE_NB(attrs) != 0 || stackCount >= PATHFINDING_STACK_LIMIT) {
+				// Stackable units can share a tile with other stackable
+				// units, but a vehicle (FREE_NB) still blocks the tile.
+				cost += PATH_UNIT_PENALTY;
 			}
 		}
 	return cost;
