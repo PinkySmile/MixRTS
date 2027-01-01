@@ -4607,7 +4607,7 @@ void GameObject::initGlobalGrid()
 		std::vector<GameObject *> buffer;
 
 		this->manager->getObjectsInArea(this->_position - this->map->tileSize, this->map->tileSize * 2 + this->_size, buffer, true, [this](const GameObject *o) {
-			return this != o && this->_connectTo == o->_connectTo;
+			return this != o && o->_initGrid && this->_connectTo == o->_connectTo;
 		});
 		for (GameObject *obj : buffer) {
 			this->connectTo(obj);
@@ -4628,7 +4628,7 @@ void GameObject::deinitGlobalGrid()
 		std::vector<GameObject *> buffer;
 
 		this->manager->getObjectsInArea(this->_position - this->map->tileSize, this->map->tileSize * 2 + this->_size, buffer, true, [this](const GameObject *o) {
-			return this != o && this->_connectTo == o->_connectTo;
+			return this != o && o->_initGrid && this->_connectTo == o->_connectTo;
 		});
 		for (GameObject *obj : buffer)
 			obj->disconnectFrom(this);
