@@ -820,6 +820,10 @@ protected:
 
 	unsigned char _getConnectionSide(const GameObject *);
 	void _computeMovePath(Vector2i destination, bool ignoreSolid, const GameObject *ignoreObject);
+	//! Puts back tiles A* skipped on straight segments. Cached paths keep
+	//! those compressed waypoints across save/load, and movement still
+	//! treats path.back() as the adjacent tile being stepped into.
+	void _expandBoundPathCache();
 	//! \param extraClaims Number of (stackable) units that are about to go to \a tile and are not on it yet.
 	bool _tileAvailableFor(Vector2i tile, unsigned extraClaims = 0) const;
 	//! Finds everything that holds an area (free moving units).

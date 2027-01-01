@@ -914,3 +914,42 @@ TEST_F(GameFixture, FinishMovementInfantrySettlesOnReservedTile)
 	this->tick(10);
 	EXPECT_EQ(rifle->getPosition(), settled) << "The rifleman should have stopped after finishing its step";
 }
+
+//! A* compresses straight segments, but infantry still reserve path.back().
+//! That tile must stay adjacent: reserving a skipped tile made setPosition()
+//! drop the reservation and re-apply the destination slot on the start tile.
+TEST_F(GameFixture, InfantryStraightMoveReservesAdjacentTile)
+{
+	MapState &map = *this->getMcv()->map;
+	Vector2i start = findFreePassableTile(*this->manager, map, findResourceTile(map), 4, {1, 4}, GRIDMASK_INFANTRY_CAN_PASS);
+	Vector2i dest = start + Vector2i{0, 3};
+	GameObject *holder = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, start), "", "d2k:rifl");
+	GameObject *mover = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, start), "", "d2k:rifl");
+
+	ASSERT_NE(holder, nullptr);
+	ASSERT_NE(mover, nullptr);
+	holder->clearOrders();
+	mover->clearOrders();
+	this->focusCamera({holder, mover, FocusRegion::tiles(map, start, {1, 4})});
+
+	mover->moveTo(tileCenterAbs(map, dest), MOVEREASON_MOVE_COMMAND);
+
+	Vector2i previous = mover->getOccupiedTile();
+	bool reservedFar = false;
+
+	for (unsigned i = 0; i < 800; i++) {
+		this->tick();
+
+		Vector2i occ = mover->getOccupiedTile();
+
+		if (chebyshev(occ, previous) > 1)
+			reservedFar = true;
+		previous = occ;
+		if (occ == dest && mover->getPosition() == restingPosition(map, *mover, dest))
+			break;
+	}
+
+	EXPECT_FALSE(reservedFar) << "The mover reserved a tile more than one step away";
+	EXPECT_EQ(mover->getOccupiedTile(), dest);
+	EXPECT_EQ(holder->getOccupiedTile(), start);
+}

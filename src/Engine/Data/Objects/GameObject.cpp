@@ -1425,6 +1425,36 @@ Vector2f GameObject::_getTileOffsetFromCenter() const
 	}
 }
 
+void GameObject::_expandBoundPathCache()
+{
+	if (!this->_boundToGrid || this->_pathCache.empty())
+		return;
+
+	std::vector<Vector2i> waypoints;
+
+	waypoints.reserve(this->_pathCache.size());
+	for (auto it = this->_pathCache.rbegin(); it != this->_pathCache.rend(); ++it)
+		waypoints.push_back(this->map->absToTileCoord(*it));
+
+	std::vector<Vector2i> expanded;
+	Vector2i cursor = this->_gridPos;
+
+	for (const Vector2i &waypoint : waypoints) {
+		// Stay on the current tile until the unit actually reaches the
+		// waypoint: gridPos can already match it while the step is unfinished.
+		if (cursor == waypoint) {
+			expanded.emplace_back(this->map->topLeftCoordToAbs(cursor) + this->map->tileSize / 2);
+			continue;
+		}
+		while (cursor != waypoint) {
+			cursor.x += (waypoint.x > cursor.x) - (waypoint.x < cursor.x);
+			cursor.y += (waypoint.y > cursor.y) - (waypoint.y < cursor.y);
+			expanded.emplace_back(this->map->topLeftCoordToAbs(cursor) + this->map->tileSize / 2);
+		}
+	}
+	this->_pathCache.assign(expanded.rbegin(), expanded.rend());
+}
+
 void GameObject::_computeMovePath(Vector2i destination, bool ignoreSolid, const GameObject *ignoreObject)
 {
 	PROFILE_SCOPE("computeMovePath");
@@ -1481,9 +1511,11 @@ void GameObject::_computeMovePath(Vector2i destination, bool ignoreSolid, const 
 		this->_cachedDebug = AStar::getDebugImage();
 		this->_cachedDebugTexLoaded = false;
 	}
-	if (this->_boundToGrid)
+	if (this->_boundToGrid) {
 		for (auto &p : this->_pathCache)
 			p = this->map->topLeftCoordToAbs(p) + this->map->tileSize / 2;
+		this->_expandBoundPathCache();
+	}
 	// Path points are not in the same space as _position: movement goes to
 	// path.back() + tile offset. Drop waypoints already reached in that space.
 	Vector2f tileOffset = this->_getTileOffsetFromCenter();
@@ -2053,6 +2085,16 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 
 		for (size_t i = 0; i < this->_pathCache.size() - 1; i++)
 			this->_cachedDist += this->_pathCache[i].distance(this->_pathCache[i + 1]);
+	}
+	if (this->_boundToGrid && !this->_pathCache.empty()) {
+		size_t sizeBefore = this->_pathCache.size();
+
+		this->_expandBoundPathCache();
+		if (this->_pathCache.size() != sizeBefore && !this->_pathCache.empty()) {
+			this->_cachedDist = this->_position.distance(this->_pathCache.back() + this->_getTileOffsetFromCenter());
+			for (size_t i = 0; i < this->_pathCache.size() - 1; i++)
+				this->_cachedDist += this->_pathCache[i].distance(this->_pathCache[i + 1]);
+		}
 	}
 
 	for (auto &turret : this->_turrets) {
@@ -3351,6 +3393,8 @@ void GameObject::unlinkFromParent()
 void GameObject::setPosition(const Vector2f &pos)
 {
 	// OPTIMIZE: Diff instead of undoing it and redoing it
+	Vector2f posBefore = this->_position;
+
 	if (this->_registered)
 		this->manager->deregisterObject(this);
 	this->_registered = false;
@@ -3359,7 +3403,21 @@ void GameObject::setPosition(const Vector2f &pos)
 	if (this->_tiles)
 		this->_gridPos = this->map->absToTileCoord(pos);
 	else if (this->_stackable) {
-		this->_gridPos = this->map->absToTileCoord(pos - this->_getTileOffsetFromCenter());
+		Vector2i gridBefore = this->_gridPos;
+		Vector2f destOffset = this->_getTileOffsetFromCenter();
+		Vector2i destTile = this->map->absToTileCoord(pos - destOffset);
+		bool destArrived = destTile == this->_occupiedTile;
+		bool teleported = pos.distance(posBefore) > static_cast<float>(std::max(this->map->tileSize.x, this->map->tileSize.y)) * 2;
+
+		if (this->_tileReserved) {
+			if (destArrived || teleported)
+				this->_gridPos = destTile;
+			else
+				this->_gridPos = gridBefore;
+		} else if (!destArrived && !teleported)
+			this->_gridPos = this->_occupiedTile;
+		else
+			this->_gridPos = destTile;
 		// While stepping into a reserved tile, the slot was already chosen
 		// when the tile got reserved.
 		if (
