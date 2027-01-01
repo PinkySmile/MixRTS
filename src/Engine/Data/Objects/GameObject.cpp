@@ -1655,7 +1655,7 @@ std::vector<GameObject *> GameObject::_findTileBlockers(Vector2i tile, const Gam
 	return blockers;
 }
 
-BlockerClearResult GameObject::_clearBlockers(const std::vector<GameObject *> &blockers, bool allowCrush)
+BlockerClearResult GameObject::_clearBlockers(const std::vector<GameObject *> &blockers, bool keepPushing)
 {
 	if (blockers.empty())
 		return BLOCKERS_NONE;
@@ -1671,7 +1671,7 @@ BlockerClearResult GameObject::_clearBlockers(const std::vector<GameObject *> &b
 		anyMovable = true;
 		if (b->owner->state.team == this->owner->state.team)
 			allies.push_back(b);
-		else if (allowCrush && this->_canCrush && b->isCrushable())
+		else if (this->_canCrush && b->isCrushable())
 			ignoredCrushable = true;
 		else
 			stuck = true;
@@ -1689,7 +1689,7 @@ BlockerClearResult GameObject::_clearBlockers(const std::vector<GameObject *> &b
 	bool asked = false;
 
 	for (auto *ally : allies)
-		if (ally->moveAside(this, &claimed))
+		if (ally->moveAside(this, &claimed, keepPushing))
 			asked = true;
 		else
 			stuck = true;
@@ -1720,7 +1720,7 @@ void GameObject::_crushUnitsOnCurrentTile()
 
 bool GameObject::_isLeavingTile(Vector2i tile) const
 {
-	if (!this->_boundToGrid || !this->_pathCached || this->_pathCache.empty() || this->_orderQueue.empty())
+	if (!this->_boundToGrid || this->_orderQueue.empty())
 		return false;
 	// Already waiting on someone else: don't make others wait on us (this
 	// breaks deadlocks where two units want each other's tile).
@@ -1728,13 +1728,25 @@ bool GameObject::_isLeavingTile(Vector2i tile) const
 		return false;
 
 	auto &front = this->_orderQueue.front();
+	Vector2i dest;
 
 	if (std::holds_alternative<HarvestOrder>(front)) {
 		if (this->harvestArrived)
 			return false;
-	} else if (!std::holds_alternative<MoveOrder>(front) && !std::holds_alternative<AttackUnitOrder>(front))
+		// moveAside() clears the path cache: the order itself is enough to
+		// tell that this unit is about to leave.
+		dest = this->_pathCached ? this->_cachedDest : std::get<HarvestOrder>(front).destination;
+	} else if (std::holds_alternative<MoveOrder>(front)) {
+		dest = this->_pathCached ? this->_cachedDest : std::get<MoveOrder>(front).destination;
+	} else if (std::holds_alternative<AttackUnitOrder>(front)) {
+		if (!this->_pathCached)
+			return false;
+		dest = this->_cachedDest;
+	} else
 		return false;
-	return this->map->absToTileCoord(this->_cachedDest) != tile;
+	if (this->_pathCached && this->_pathCache.empty())
+		return false;
+	return this->map->absToTileCoord(dest) != tile;
 }
 
 void GameObject::_reserveTile(Vector2i tile)
@@ -1806,7 +1818,8 @@ CollisionResolution GameObject::_resolveGridCollision(bool ignoreSolid, const Ga
 		}
 		// A unit coming out of a building has nowhere else to go: the allied
 		// units standing in front of the exit have to make room.
-		if (pushBlockers && this->_clearBlockers(blockers, false) == BLOCKERS_ASKED) {
+		if (pushBlockers) {
+			this->_clearBlockers(blockers, true);
 			this->blockTimer = 1;
 			return COLLISION_WAIT;
 		}
@@ -1816,7 +1829,7 @@ CollisionResolution GameObject::_resolveGridCollision(bool ignoreSolid, const Ga
 	std::vector<Vector2i> saved;
 
 	if (ignoreSolid) {
-		switch (this->_clearBlockers(this->_findTileBlockers(nextTile, ignoreObject), true)) {
+		switch (this->_clearBlockers(this->_findTileBlockers(nextTile, ignoreObject), false)) {
 		case BLOCKERS_NONE:
 		case BLOCKERS_IMMOVABLE:
 		case BLOCKERS_CRUSHED:
@@ -1850,7 +1863,7 @@ CollisionResolution GameObject::_resolveGridCollision(bool ignoreSolid, const Ga
 		}
 		this->_pathCache = saved;
 
-		switch (this->_clearBlockers(this->_findTileBlockers(nextTile, ignoreObject), true)) {
+		switch (this->_clearBlockers(this->_findTileBlockers(nextTile, ignoreObject), false)) {
 		case BLOCKERS_NONE:
 		case BLOCKERS_CRUSHED:
 			return COLLISION_PROCEED;
@@ -1865,7 +1878,7 @@ CollisionResolution GameObject::_resolveGridCollision(bool ignoreSolid, const Ga
 	}
 }
 
-CollisionResolution GameObject::_resolveFreeCollision(bool ignoreSolid, const GameObject *ignoreObject)
+CollisionResolution GameObject::_resolveFreeCollision(bool ignoreSolid, const GameObject *ignoreObject, bool)
 {
 	if (this->_altitude)
 		return COLLISION_PROCEED;
@@ -1911,7 +1924,7 @@ CollisionResolution GameObject::_resolveFreeCollision(bool ignoreSolid, const Ga
 	}
 	this->_pathCache = saved;
 
-	switch (this->_clearBlockers(this->_findBlockingUnits(nextPos, this->_size, ignoreObject), true)) {
+	switch (this->_clearBlockers(this->_findBlockingUnits(nextPos, this->_size, ignoreObject), false)) {
 	case BLOCKERS_NONE:
 	case BLOCKERS_CRUSHED:
 		return COLLISION_PROCEED;
@@ -2095,7 +2108,6 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 			return MOVE_DONE;
 
 		this->_cachedDist = this->_position.distance(this->_pathCache.back() + this->_getTileOffsetFromCenter());
-
 		for (size_t i = 0; i < this->_pathCache.size() - 1; i++)
 			this->_cachedDist += this->_pathCache[i].distance(this->_pathCache[i + 1]);
 	}
@@ -2170,8 +2182,11 @@ MoveResult GameObject::_updateMove(const MoveOrder &order)
 	}
 
 	Vector2i expectedNext = this->_pathCache.back();
+	auto resolveCollision = this->_boundToGrid ?
+		&GameObject::_resolveGridCollision :
+		&GameObject::_resolveFreeCollision;
 
-	switch (this->_boundToGrid ? this->_resolveGridCollision(order.force, order.ignore, order.reason == MOVEREASON_MOVE_SPAWN) : this->_resolveFreeCollision(order.force, order.ignore)) {
+	switch ((this->*resolveCollision)(order.force, order.ignore, order.reason == MOVEREASON_MOVE_SPAWN)) {
 	case COLLISION_ABORT:
 		return MOVE_DONE;
 	case COLLISION_DEST_BLOCKED:
@@ -2948,7 +2963,7 @@ bool GameObject::_updateOrder(const DeliveryOrder &order)
 			if (buffer.empty()) {
 				GameObject *object = this->manager->spawnObject(this->owner->state.index, dest, queue, objects[this->currentDrop]);
 
-				object->moveTo(d, MOVEREASON_DELIVERY);
+				object->moveTo(d, MOVEREASON_MOVE_SPAWN);
 				this->dropTimer = 25;
 				this->currentDrop++;
 				this->dropLast = !this->dropLast;
@@ -4359,7 +4374,7 @@ void GameObject::moveTo(const Vector2i &pos, MoveReason reason, bool straight, G
 		});
 }
 
-bool GameObject::moveAside(const GameObject *asker, std::vector<Vector2i> *claimed)
+bool GameObject::moveAside(const GameObject *asker, std::vector<Vector2i> *claimed, bool keepPushing)
 {
 	assert_exp(this->canMove());
 	if (this->_dumpStart || this->_dumping || this->_dumpStop || this->_harvesting || this->isSelfDestructing())
@@ -4455,6 +4470,119 @@ bool GameObject::moveAside(const GameObject *asker, std::vector<Vector2i> *claim
 				destination = candidate;
 				bestScore = score;
 			}
+		}
+	}
+	// No free adjacent spot: if we are allowed to keep pushing, ask the allied
+	// units standing on those spots to move aside as well (they may not push
+	// anyone further). We still take the spot they are leaving.
+	if (!found && keepPushing) {
+		struct Candidate {
+			float score;
+			Vector2i spot;
+		};
+		std::vector<Candidate> candidates;
+		std::vector<Vector2i> localClaimed;
+		std::vector<Vector2i> *pushClaimed = claimed ? claimed : &localClaimed;
+
+		auto canAskBlockers = [this, asker](const std::vector<GameObject *> &blockers) {
+			if (blockers.empty())
+				return false;
+			for (auto *b : blockers) {
+				if (b == asker || !b->canMove())
+					return false;
+				if (b->owner->state.team != this->owner->state.team)
+					return false;
+			}
+			return true;
+		};
+		auto askBlockers = [this, pushClaimed](const std::vector<GameObject *> &blockers) {
+			bool askedAll = true;
+
+			for (auto *b : blockers)
+				if (!b->moveAside(this, pushClaimed, false))
+					askedAll = false;
+			return askedAll;
+		};
+
+		if (this->_boundToGrid) {
+			auto &grid = this->map->pathFindingGrid;
+
+			for (auto &d : dirs) {
+				Vector2i tile = this->_occupiedTile + d;
+
+				if (tile.x < 0 || tile.y < 0)
+					continue;
+				if (tile.x >= static_cast<int>(grid.gridSize.x) || tile.y >= static_cast<int>(grid.gridSize.y))
+					continue;
+
+				unsigned extra = claimed ? std::ranges::count(*claimed, tile) : 0;
+				auto attrs = grid.grid[tile.x + tile.y * grid.gridSize.x];
+
+				if (!(attrs & this->_passFlags) || PFGRIDMASK_IS_STATIC(attrs))
+					continue;
+				if (this->_tileAvailableFor(tile, extra))
+					continue;
+				if (!canAskBlockers(this->_findTileBlockers(tile, this)))
+					continue;
+
+				candidates.push_back({d.x * away.x + d.y * away.y, tile});
+			}
+		} else {
+			Vector2i mapPixels = {
+				static_cast<int>(this->map->gridSize.x * this->map->tileSize.x),
+				static_cast<int>(this->map->gridSize.y * this->map->tileSize.y)
+			};
+
+			for (auto &d : dirs) {
+				Vector2i candidate = this->_position + Vector2f{
+					static_cast<float>(d.x) * this->_size.x,
+					static_cast<float>(d.y) * this->_size.y
+				};
+
+				if (candidate.x < 0 || candidate.y < 0)
+					continue;
+				if (candidate.x + static_cast<int>(this->_size.x) > mapPixels.x)
+					continue;
+				if (candidate.y + static_cast<int>(this->_size.y) > mapPixels.y)
+					continue;
+				if (this->manager->isAreaFree(candidate, this->_size, {this->index}, this->_stackable))
+					continue;
+				if (claimed && std::ranges::any_of(*claimed, [&](Vector2i c){
+					return std::abs(c.x - candidate.x) < static_cast<int>(this->_size.x) && std::abs(c.y - candidate.y) < static_cast<int>(this->_size.y);
+				}))
+					continue;
+
+				MapState::Quad footprint = {
+					candidate.to<float>(),
+					{static_cast<float>(candidate.x + this->_size.x), static_cast<float>(candidate.y)},
+					{static_cast<float>(candidate.x + this->_size.x), static_cast<float>(candidate.y + this->_size.y)},
+					{static_cast<float>(candidate.x), static_cast<float>(candidate.y + this->_size.y)}
+				};
+
+				if (!this->map->allHasAnyGridBits(footprint, this->_passFlags))
+					continue;
+				if (!canAskBlockers(this->_findBlockingUnits(candidate, this->_size, this)))
+					continue;
+
+				candidates.push_back({d.x * away.x + d.y * away.y, candidate});
+			}
+		}
+
+		std::ranges::sort(candidates, [](const Candidate &a, const Candidate &b) {
+			return a.score > b.score;
+		});
+		for (auto &candidate : candidates) {
+			std::vector<GameObject *> blockers = this->_boundToGrid ?
+				this->_findTileBlockers(candidate.spot, this) :
+				this->_findBlockingUnits(candidate.spot, this->_size, this);
+
+			if (!canAskBlockers(blockers) || !askBlockers(blockers))
+				continue;
+
+			found = true;
+			destination = this->_boundToGrid ? this->map->topLeftCoordToAbs(candidate.spot) : candidate.spot;
+			destinationTile = candidate.spot;
+			break;
 		}
 	}
 	if (!found)

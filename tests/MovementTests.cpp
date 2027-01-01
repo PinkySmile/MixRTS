@@ -354,6 +354,84 @@ TEST_F(GameFixture, TwoUnitsCanLeaveTheSameHeavyFactory)
 	checkSecondFactoryUnitCanLeaveTheBuilding(*this->manager, *this->player, *this->getMcv()->map, [this] { this->tick(); }, [this](const std::vector<FocusRegion> &regions) { this->focusCamera(regions); }, "d2k:a_hfac", "d2k:heavy_vehicle", "d2k:misl");
 }
 
+//! The first unit is parked on the exit and every other tile around that exit
+//! is occupied, so it cannot step aside unless it asks those units to move too.
+TEST_F(GameFixture, PackedLightFactoryExitStillLetsTheSecondUnitOut)
+{
+	MapState &map = *this->getMcv()->map;
+	Vector2i spiceTile = findResourceTile(map);
+	Vector2i factoryTile = findFreeBuildableTile(*this->manager, map, spiceTile, 6, {3, 3});
+	GameObject *factory = this->manager->spawnObject(this->player->state.index, map.topLeftCoordToAbs(factoryTile), "", "d2k:a_lfac");
+
+	ASSERT_NE(factory, nullptr);
+	ASSERT_TRUE(factory->getSpawnOffset().has_value());
+	ASSERT_TRUE(factory->getExitOffset().has_value());
+
+	Vector2i spawnTile = map.absToTileCoord(*factory->getSpawnOffset() + factory->getPosition());
+	Vector2i exitTile = map.absToTileCoord(*factory->getExitOffset() + factory->getPosition());
+	GameObject *first = this->manager->spawnObject(this->player->state.index, {-1, -1}, "d2k:light_vehicle", "d2k:trik");
+
+	ASSERT_NE(first, nullptr);
+	this->focusCamera({factory, first, FocusRegion::tiles(map, factoryTile, {5, 5})});
+	for (unsigned i = 0; i < 600 && !(first->getOccupiedTile() == exitTile && first->getPosition() == restingPosition(map, *first, exitTile)); i++)
+		this->tick();
+	ASSERT_EQ(first->getOccupiedTile(), exitTile) << "Setup issue: the first unit should be parked on the exit tile";
+
+	static const Vector2i dirs[8] = {
+		{ 0, -1}, { 1, -1}, { 1,  0}, { 1,  1},
+		{ 0,  1}, {-1,  1}, {-1,  0}, {-1, -1}
+	};
+	std::vector<GameObject *> pack;
+	Vector2u tileSize = map.tileSize;
+
+	for (auto &d : dirs) {
+		Vector2i tile = exitTile + d;
+
+		if (tile == spawnTile)
+			continue;
+		if (tile.x < 0 || tile.y < 0)
+			continue;
+		if (tile.x >= static_cast<int>(map.gridSize.x) || tile.y >= static_cast<int>(map.gridSize.y))
+			continue;
+
+		auto attrs = map.grid[tile.x + tile.y * map.gridSize.x];
+
+		if (!(attrs & GRIDMASK_VEHICLES_CAN_PASS) || GRID_RESOURCE_TYPE(attrs) != 0)
+			continue;
+		if (!this->manager->isAreaFree(map.topLeftCoordToAbs(tile), tileSize))
+			continue;
+
+		GameObject *blocker = this->manager->spawnObject(this->player->state.index, tileCenterAbs(map, tile), "", "d2k:trik");
+
+		ASSERT_NE(blocker, nullptr);
+		blocker->clearOrders();
+		ASSERT_EQ(blocker->getOccupiedTile(), tile);
+		pack.push_back(blocker);
+	}
+	ASSERT_FALSE(pack.empty()) << "Setup issue: the exit tile should have had neighbouring tiles to occupy";
+
+	GameObject *second = this->manager->spawnObject(this->player->state.index, {-1, -1}, "d2k:light_vehicle", "d2k:trik");
+
+	ASSERT_NE(second, nullptr) << "The spawn tile is free, a second unit should be spawnable";
+	ASSERT_EQ(second->getOccupiedTile(), spawnTile);
+	this->focusCamera({factory, first, second, FocusRegion::tiles(map, factoryTile, {5, 5})});
+
+	bool shared = false;
+
+	for (unsigned i = 0; i < 1800; i++) {
+		this->tick();
+		if (first->getOccupiedTile() == second->getOccupiedTile())
+			shared = true;
+		if (second->getOccupiedTile() == exitTile && second->getPosition() == restingPosition(map, *second, exitTile))
+			break;
+	}
+
+	EXPECT_FALSE(shared) << "Two units should never hold the same tile";
+	EXPECT_NE(second->getOccupiedTile(), spawnTile) << "The second unit never came out of the factory";
+	EXPECT_EQ(second->getOccupiedTile(), exitTile) << "The second unit should have taken the exit tile";
+	EXPECT_NE(first->getOccupiedTile(), exitTile) << "The first unit should have moved aside";
+}
+
 namespace {
 
 //! Horizontal lane of 4 tiles, walled in on every side (the mover starts on

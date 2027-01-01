@@ -606,7 +606,7 @@ public:
 	void setColor(const HSLColor &color);
 	bool canDeploy() const;
 	bool isDeployable() const;
-	//! True only once the self destruct countdown itself is the order being executed.
+	//! True only once the self-destruct countdown itself is the order being executed.
 	[[nodiscard]] bool isSelfDestructing() const;
 	//! Cursor shown when hovering this unit to deploy it. Empty when it has no preference.
 	[[nodiscard]] std::optional<UI::Cursor> getDeployCursor() const;
@@ -635,7 +635,9 @@ public:
 	void moveTo(const Vector2i &pos, MoveReason reason, bool straight = false, GameObject *ignore = nullptr);
 	//! \param claimed Spots (tiles for grid bound units) already picked by other units asked to move aside
 	//!                at the same time. The one picked by this unit is added to it.
-	bool moveAside(const GameObject *asker, std::vector<Vector2i> *claimed = nullptr);
+	//! \param keepPushing If no free spot is available, allied units occupying candidate spots
+	//!                    are asked to move aside as well (with keepPushing cleared).
+	bool moveAside(const GameObject *asker, std::vector<Vector2i> *claimed = nullptr, bool keepPushing = false);
 	void dumpResourcesTo(GameObject *dump, bool automatic);
 	void pickup(GameObject *target, Vector2f destination);
 	void deliverTo(const std::vector<GameObject *> &objects, Vector2f destination);
@@ -831,9 +833,9 @@ protected:
 	//! Finds everything that holds \a tile in the pathfinding grid (units that reserved it included).
 	[[nodiscard]] std::vector<GameObject *> _findTileBlockers(Vector2i tile, const GameObject *ignoreObject) const;
 	//! Gets rid of all the \a blockers at once: allied units are asked to move aside.
-	//! Enemy crushable units are ignored when \a allowCrush is set and we can crush
-	//! (they are crushed later, once we land on the tile).
-	BlockerClearResult _clearBlockers(const std::vector<GameObject *> &blockers, bool allowCrush);
+	//! Enemy crushable units are ignored when we can crush (they are crushed later,
+	//! once we land on the tile). \a keepPushing is forwarded to moveAside().
+	BlockerClearResult _clearBlockers(const std::vector<GameObject *> &blockers, bool keepPushing);
 	//! Crushes every enemy crushable unit on the tile we just landed on.
 	void _crushUnitsOnCurrentTile();
 	//! Whether this unit is on its way somewhere other than \a tile (so it will free it up).
@@ -849,7 +851,7 @@ protected:
 	//! \param pushBlockers When the final destination is held by an allied unit, ask it to move aside
 	//!                    (instead of giving up). Used by units coming out of a building.
 	CollisionResolution _resolveGridCollision(bool ignoreSolid, const GameObject *ignoreObject, bool pushBlockers = false);
-	CollisionResolution _resolveFreeCollision(bool ignoreSolid, const GameObject *ignoreObject);
+	CollisionResolution _resolveFreeCollision(bool ignoreSolid, const GameObject *ignoreObject, bool pushBlockers = false);
 
 	bool _updateAttack(GameObject *obj, Vector2f target, unsigned maxShots, bool automatic, bool force);
 
