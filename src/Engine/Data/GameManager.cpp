@@ -2050,6 +2050,7 @@ void GameManager::consumeResource(Vector2i pos)
 	assert_exp(GRID_RESOURCE_TYPE(tile));
 	if (GRID_RESOURCE_COUNT(tile) != 0) {
 		tile -= 1 << GRIDMASK_RESOURCE_COUNT_OFFSET;
+		this->_map.refreshTile(pos.x, pos.y);
 		return;
 	}
 	assert_exp(this->_map.metadata.resources.contains(GRID_RESOURCE_TYPE(tile)));

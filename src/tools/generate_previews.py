@@ -36,6 +36,17 @@ def refreshTile(minimap: Image, lmap: dict, x: int, y: int):
 		r = lmap["tileset"]["resources"][res]
 		if r["strategy"] == "random":
 			index = random.choice(r["tile_pool"])
+		elif r["strategy"] == "level":
+			count = ((attrs & GRIDMASK_RESOURCE) >> 29)
+			levels = r["levels"]
+			frame = 0
+			if len(levels) > 1:
+				max_count = r["lots"] - 1 if r["lots"] > 1 else 1
+				if count > max_count:
+					count = max_count
+				frame = count * (len(levels) - 1) // max_count
+			variants = levels[frame]
+			index = variants[(x + y) % len(variants)]
 		elif r["strategy"] == "connected":
 			index = 0
 			index |= HAS_RESOURCE(lmap, x - 1, y + 1) << 0

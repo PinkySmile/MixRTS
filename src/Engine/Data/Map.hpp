@@ -70,17 +70,20 @@ struct MYDLL_API MapState {
 struct MYDLL_API MapResource {
 	enum Strategy {
 		STRAT_RANDOM,
-		STRAT_CONNECTED
+		STRAT_CONNECTED,
+		STRAT_LEVEL
 	};
 
 	Strategy strategy;
 	std::vector<unsigned> tiles;
+	std::vector<std::vector<unsigned>> levels;
 	unsigned lots;
 	unsigned storage;
 	unsigned id;
 	unsigned deplete;
 	std::unordered_map<std::string, unsigned> value;
 	bool mustBeSurrounded = false;
+	bool overlay = false;
 
 	MapResource(const std::filesystem::path &folder, const nlohmann::json &json);
 

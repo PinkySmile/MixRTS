@@ -20,6 +20,7 @@ MapResource::MapResource(const std::filesystem::path &folder, const nlohmann::js
 	assert_exp(json.contains("id") && json["id"].is_number());
 	assert_exp(json.contains("deplete") && json["deplete"].is_number());
 	assert_exp(!json.contains("must_be_surrounded") || json["must_be_surrounded"].is_boolean());
+	assert_exp(!json.contains("overlay") || json["overlay"].is_boolean());
 	assert_exp(json.contains("value") && json["value"].is_object());
 	for (auto &[key, v] : json["value"].items())
 		assert_msg(v.is_number(), "json[\"value\"][\"" + key + "\"]");
@@ -42,6 +43,21 @@ MapResource::MapResource(const std::filesystem::path &folder, const nlohmann::js
 		static_assert(256 * sizeof(unsigned) == 1024);
 		assert_exp(streamTiles.read(reinterpret_cast<char *>(this->tiles.data()), 1024));
 		this->strategy = MapResource::STRAT_CONNECTED;
+	} else if (strat == "level") {
+		assert_exp(json.contains("levels") && json["levels"].is_array());
+		assert_msg(!json["levels"].empty(), "json[\"levels\"]");
+		for (size_t i = 0; i < json["levels"].size(); i++) {
+			auto &level = json["levels"][i];
+
+			assert_msg(level.is_array(), "json[\"levels\"][" + std::to_string(i) + "]");
+			assert_msg(!level.empty(), "json[\"levels\"][" + std::to_string(i) + "]");
+			this->levels.emplace_back();
+			for (size_t j = 0; j < level.size(); j++) {
+				assert_msg(level[j].is_number_unsigned(), "json[\"levels\"][" + std::to_string(i) + "][" + std::to_string(j) + "]");
+				this->levels.back().push_back(level[j].get<unsigned>());
+			}
+		}
+		this->strategy = MapResource::STRAT_LEVEL;
 	} else
 		assert_not_reached_msg("Invalid strategy: " + strat);
 	this->lots = json["lots"];
@@ -52,6 +68,8 @@ MapResource::MapResource(const std::filesystem::path &folder, const nlohmann::js
 
 	if (json.contains("must_be_surrounded"))
 		this->mustBeSurrounded = json["must_be_surrounded"];
+	if (json.contains("overlay"))
+		this->overlay = json["overlay"];
 }
 
 void MapMetadata::loadColors(const std::filesystem::path &path)
@@ -310,6 +328,22 @@ uint32_t LoadedMap::getResourceTile(const MapResource &r, unsigned x, unsigned y
 		if (!reload || std::ranges::find(r.tiles, old) == r.tiles.end())
 			return r.tiles[game->gameRandom() % r.tiles.size()];
 		return old;
+	case MapResource::STRAT_LEVEL: {
+		unsigned count = GRID_RESOURCE_COUNT(this->grid.grid[x + y * this->grid.gridSize.x]);
+		unsigned frame = 0;
+
+		if (r.levels.size() > 1) {
+			unsigned maxCount = r.lots > 1 ? r.lots - 1 : 1;
+
+			if (count > maxCount)
+				count = maxCount;
+			frame = count * (r.levels.size() - 1) / maxCount;
+		}
+
+		auto &variants = r.levels[frame];
+
+		return variants[(x + y) % variants.size()];
+	}
 	case MapResource::STRAT_CONNECTED:
 		index = 0;
 		index |= HAS_RESOURCE(x - 1, y + 1) << 0;
@@ -342,21 +376,35 @@ void LoadedMap::refreshTile(unsigned int x, unsigned int y, bool commit, bool re
 		static_cast<float>(y * this->grid.tileSize.y)
 	});
 
+	uint32_t terrain = index;
+	bool overlay = false;
+
 	if (res != 0) {
 		assert_exp(this->metadata.resources.contains(res));
 
 		auto &r = this->metadata.resources.at(res);
 
 		index = getResourceTile(r, x, y, old, reload);
+		overlay = r.overlay;
 	}
 	this->sprite.setTextureRect({
 		sf::Vector2i(
-			index % textureSize.x * this->grid.tileSize.x,
-			index / textureSize.x * this->grid.tileSize.y
+			(overlay ? terrain : index) % textureSize.x * this->grid.tileSize.x,
+			(overlay ? terrain : index) / textureSize.x * this->grid.tileSize.y
 		),
 		sf::Vector2i(this->grid.tileSize)
 	});
 	this->renderCache.draw(this->sprite);
+	if (overlay) {
+		this->sprite.setTextureRect({
+			sf::Vector2i(
+				index % textureSize.x * this->grid.tileSize.x,
+				index / textureSize.x * this->grid.tileSize.y
+			),
+			sf::Vector2i(this->grid.tileSize)
+		});
+		this->renderCache.draw(this->sprite);
+	}
 	this->minimap.setPixel({x, y}, this->metadata.mapColors[index]);
 	if (index != old && reload) {
 		if (x != 0 && y != 0)
@@ -409,6 +457,7 @@ void MapResource::pushUserType(sol::state &state)
 	state.new_enum<Strategy>("MapResource_Strategy", {
 		{"RANDOM",    STRAT_RANDOM},
 		{"CONNECTED", STRAT_CONNECTED},
+		{"LEVEL",     STRAT_LEVEL},
 	});
 
 	sol::usertype<MapResource> type = state.new_usertype<MapResource>("MapResource");
@@ -421,6 +470,8 @@ void MapResource::pushUserType(sol::state &state)
 	type["deplete"] = &MapResource::deplete;
 	type["value"] = &MapResource::value;
 	type["must_be_surrounded"] = &MapResource::mustBeSurrounded;
+	type["overlay"] = &MapResource::overlay;
+	type["levels"] = &MapResource::levels;
 }
 
 void MapState::Quad::pushUserType(sol::state &state)
