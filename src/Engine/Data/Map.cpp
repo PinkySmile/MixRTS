@@ -4,6 +4,7 @@
 
 #include <fstream>
 #include <set>
+#include <SFML/Graphics/RectangleShape.hpp>
 #include <nlohmann/json.hpp>
 #include <sol/sol.hpp>
 #include "Resources/Game.hpp"
@@ -225,6 +226,10 @@ void LoadedMap::load(Mod &mod, const std::filesystem::path &path)
 		this->grid.tileSize.x * this->grid.gridSize.x,
 		this->grid.tileSize.y * this->grid.gridSize.y
 	}));
+	assert_exp(this->overlayCache.resize({
+		this->grid.tileSize.x * this->grid.gridSize.x,
+		this->grid.tileSize.y * this->grid.gridSize.y
+	}));
 	assert_exp(this->tileSet.loadFromFile(path / tileset / "tilesheet.png"));
 
 	std::filesystem::path attributesPath = path / tileset / "tileattrs.dat";
@@ -312,10 +317,12 @@ void LoadedMap::spawnObjects(size_t faction)
 void LoadedMap::buildCache()
 {
 	this->renderCache.clear(sf::Color::Transparent);
+	this->overlayCache.clear(sf::Color::Transparent);
 	for (unsigned y = 0; y < this->grid.gridSize.y; y++)
 		for (unsigned x = 0; x < this->grid.gridSize.x; x++)
 			this->refreshTile(x, y, false, false);
 	this->renderCache.display();
+	this->overlayCache.display();
 }
 
 #define HAS_RESOURCE(x_, y_) ((x_) >= this->grid.gridSize.x || (y_) >= this->grid.gridSize.y ? true : GRID_RESOURCE_TYPE(this->grid.grid[(x_) + (y_) * this->grid.gridSize.x]) != 0)
@@ -395,6 +402,15 @@ void LoadedMap::refreshTile(unsigned int x, unsigned int y, bool commit, bool re
 		sf::Vector2i(this->grid.tileSize)
 	});
 	this->renderCache.draw(this->sprite);
+
+	sf::RectangleShape clearRect{sf::Vector2f(this->grid.tileSize)};
+
+	clearRect.setPosition({
+		static_cast<float>(x * this->grid.tileSize.x),
+		static_cast<float>(y * this->grid.tileSize.y)
+	});
+	clearRect.setFillColor(sf::Color::Transparent);
+	this->overlayCache.draw(clearRect, sf::BlendNone);
 	if (overlay) {
 		this->sprite.setTextureRect({
 			sf::Vector2i(
@@ -403,7 +419,7 @@ void LoadedMap::refreshTile(unsigned int x, unsigned int y, bool commit, bool re
 			),
 			sf::Vector2i(this->grid.tileSize)
 		});
-		this->renderCache.draw(this->sprite);
+		this->overlayCache.draw(this->sprite);
 	}
 	this->minimap.setPixel({x, y}, this->metadata.mapColors[index]);
 	if (index != old && reload) {
@@ -424,8 +440,10 @@ void LoadedMap::refreshTile(unsigned int x, unsigned int y, bool commit, bool re
 		if (x != this->grid.gridSize.x - 1 && y < this->grid.gridSize.y - 1)
 			this->refreshTile(x + 1, y + 1, false, true);
 	}
-	if (commit)
+	if (commit) {
 		this->renderCache.display();
+		this->overlayCache.display();
+	}
 }
 
 float LoadedMap::getSpeedMul(const std::vector<std::string> &tags, unsigned terrain) const
@@ -449,7 +467,12 @@ sf::Image LoadedMap::renderDetailedPreview(const std::string &relPath)
 
 	map.load(*path.first, path.second);
 	map.buildCache();
-	return map.renderCache.getTexture().copyToImage();
+
+	sf::Image preview = map.renderCache.getTexture().copyToImage();
+	sf::Image overlays = map.overlayCache.getTexture().copyToImage();
+
+	assert_exp(preview.copy(overlays, {0, 0}, {}, true));
+	return preview;
 }
 
 void MapResource::pushUserType(sol::state &state)

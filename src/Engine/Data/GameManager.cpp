@@ -717,6 +717,12 @@ void GameManager::render(sf::RenderTarget &canvas)
 	}
 	for (int layer = -2; layer <= 0; layer++)
 		renderLayer(layer);
+	if (opts.showTerrain) {
+		PROFILE_SCOPE("overlays");
+		sf::Sprite overlaySprite{this->_map.overlayCache.getTexture()};
+
+		canvas.draw(overlaySprite);
+	}
 
 	unsigned char gridView = opts.gridView;
 

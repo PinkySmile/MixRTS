@@ -278,8 +278,10 @@ void GameManager::loadState(StateReader &in)
 			true
 		);
 	}
-	if (std::find(terrainChanged.begin(), terrainChanged.end(), 1) != terrainChanged.end())
+	if (std::find(terrainChanged.begin(), terrainChanged.end(), 1) != terrainChanged.end()) {
 		this->_map.renderCache.display();
+		this->_map.overlayCache.display();
+	}
 
 	size_t mapStates = in.size();
 

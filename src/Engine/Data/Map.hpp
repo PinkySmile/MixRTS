@@ -128,6 +128,7 @@ struct MYDLL_API LoadedMap {
 	sf::Texture tileSet;
 	sf::Sprite sprite{this->tileSet};
 	sf::RenderTexture renderCache;
+	sf::RenderTexture overlayCache;
 
 	void load(Mod &mod, const std::filesystem::path &path);
 	void spawnObjects(size_t faction);
