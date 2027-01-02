@@ -2,6 +2,7 @@
 // Created by PinkySmile on 03/08/2026.
 //
 
+#include <cmath>
 #include <nlohmann/json.hpp>
 #include <sol/sol.hpp>
 #include "Animation.hpp"
@@ -189,6 +190,25 @@ bool Weapon::hitsGround() const
 bool Weapon::hitsAir() const
 {
 	return this->_air;
+}
+
+void Weapon::applyScale(float scale)
+{
+	unsigned range = static_cast<unsigned>(std::lround(this->_range * scale));
+
+	this->_range = this->_range != 0 && range == 0 ? 1 : range;
+	this->_inaccuracyBase *= scale;
+	if (!this->_projectile)
+		return;
+	this->_projectile->speed *= scale;
+	this->_projectile->velocity *= scale;
+	this->_projectile->gravity *= scale;
+	this->_projectile->startY *= scale;
+	if (this->_projectile->range != 0) {
+		unsigned projectileRange = static_cast<unsigned>(std::lround(this->_projectile->range * scale));
+
+		this->_projectile->range = projectileRange == 0 ? 1 : projectileRange;
+	}
 }
 
 WeaponTakeControl::WeaponTakeControl(const nlohmann::json &json)

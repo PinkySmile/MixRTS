@@ -40,6 +40,7 @@ public:
 	[[nodiscard]] DamageType getDmgType() const;
 	[[nodiscard]] float getMultiplier(const std::string &armor) const;
 	[[nodiscard]] const std::unordered_map<std::string, float> &getArmorMultipliers() const;
+	void applyScale(float scale);
 
 	static void pushUserType(sol::state &state);
 };

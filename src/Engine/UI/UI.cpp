@@ -1157,7 +1157,13 @@ void UI::_displayPlacementPreview(sf::RenderTarget &canvas)
 					sprite = &placement[1][this->_placementAnimation[1]];
 			}
 			sprite->setPosition(this->map->topLeftCoordToAbs(full));
+			if (sprite->getTextureSize().x != 0 && sprite->getTextureSize().y != 0)
+				sprite->setScale({
+					static_cast<float>(this->map->tileSize.x) / sprite->getTextureSize().x,
+					static_cast<float>(this->map->tileSize.y) / sprite->getTextureSize().y
+				});
 			canvas.draw(*sprite);
+			sprite->setScale({1, 1});
 		}
 	}
 }

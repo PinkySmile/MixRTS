@@ -115,6 +115,18 @@ AnimationSprite Animation::getSprite(sf::RenderTarget &canvas, Vector2f position
 	return {this->_sprite, this->_shader.get()};
 }
 
+void Animation::scaleSprite(Sprite &sprite, float scale)
+{
+	if (scale == 1)
+		return;
+
+	Vector2f pos = sprite.getPosition();
+	Vector2f spriteScale = sprite.getScale();
+
+	sprite.setPosition(pos * scale);
+	sprite.setScale({spriteScale.x * scale, spriteScale.y * scale});
+}
+
 void Animation::setColor(const HSLColor &color)
 {
 	if (!this->_file || this->_pal == PAL_NONE)

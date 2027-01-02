@@ -3,6 +3,7 @@
 //
 
 #include <cctype>
+#include <cmath>
 #include <ranges>
 #include <sol/sol.hpp>
 #include "Resources/Assert.hpp"
@@ -149,6 +150,9 @@ Faction::Faction(const Mod &base, const std::string &name, const nlohmann::json 
 	assert_exp(data.contains("queues") && data["queues"].is_object());
 	assert_exp(!data.contains("ui_path") || data["ui_path"].is_string());
 	assert_exp(!data.contains("object_factory") || data["object_factory"].is_string());
+	assert_exp(data.contains("grid") && data["grid"].is_object());
+	assert_exp(data["grid"].contains("x") && data["grid"]["x"].is_number_unsigned());
+	assert_exp(data["grid"].contains("y") && data["grid"]["y"].is_number_unsigned());
 	assert_exp(data.contains("preview") && data["preview"].is_object());
 	assert_exp(data["preview"].contains("file") && data["preview"]["file"].is_string());
 	assert_exp(data["preview"].contains("key") && data["preview"]["key"].is_string());
@@ -286,6 +290,9 @@ Faction::Faction(const Mod &base, const std::string &name, const nlohmann::json 
 			this->_queues.emplace(RESOURCE(base.getName(), n), FactionQueue{base, q});
 		} CATCH_AND_RETHROW("In faction queue \"" + n + "\"\n")
 	this->_definition = data.dump();
+	this->_grid.x = data["grid"]["x"];
+	this->_grid.y = data["grid"]["y"];
+	assert_exp(this->_grid.x != 0 && this->_grid.y != 0);
 	this->_previewSize.x = data["preview"]["size"]["x"];
 	this->_previewSize.y = data["preview"]["size"]["y"];
 	this->_base.loadAnimation(this->_base.getBase() / data["preview"]["file"], data["preview"]["key"], this->_preview);
@@ -323,6 +330,54 @@ void Faction::load(const std::vector<std::string> &allFactions)
 						assert_exp(this->_loadedObjects.contains(u));
 					} CATCH_AND_RETHROW("In queue \"" + n + "\"")
 	} CATCH_AND_RETHROW("While loading faction \"" + this->_name + "\"\n")
+}
+
+void Faction::applyMapScale(Vector2u mapTile, bool scaleObjects)
+{
+	assert_exp(mapTile.x != 0 && mapTile.y != 0);
+
+	float target = static_cast<float>(mapTile.x) / static_cast<float>(this->_grid.x);
+
+	if (target == this->_appliedScale) {
+		this->_objectScale = target;
+		return;
+	}
+
+	float factor = target / this->_appliedScale;
+
+	if (scaleObjects)
+		for (auto &object : this->_loadedObjects)
+			object.second->applyScale(factor);
+	for (auto &weapon : this->_loadedWeapons)
+		weapon.second.applyScale(factor);
+	for (auto &warhead : this->_loadedWarheads)
+		warhead.second.applyScale(factor);
+	for (auto &effect : this->_loadedEffects)
+		effect.second.applyScale(factor);
+	for (auto &queue : this->_queues)
+		if (queue.second.delivery)
+			queue.second.delivery->applyScale(factor);
+	for (auto &start : this->_startingObjects) {
+		start.offset.x = static_cast<int>(std::lround(start.offset.x * factor));
+		start.offset.y = static_cast<int>(std::lround(start.offset.y * factor));
+	}
+	this->_appliedScale = target;
+	this->_objectScale = target;
+}
+
+Vector2u Faction::getGrid() const
+{
+	return this->_grid;
+}
+
+float Faction::getObjectScale() const
+{
+	return this->_objectScale;
+}
+
+float Faction::getViewScale() const
+{
+	return this->_objectScale == 0 ? 1.f : 1.f / this->_objectScale;
 }
 
 const std::unordered_map<std::string, std::shared_ptr<GameObject>> &Faction::getObjects() const

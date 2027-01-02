@@ -106,6 +106,12 @@ InGame::InGame(GameStartParams params, std::function<void (const std::string &)>
 		i++;
 	}
 
+	game->game->applyDefaultCameraZoom();
+	if (spawnStartingObjects)
+		for (auto &player : params.players)
+			if (player.control)
+				game->game->centerCameraOn(player.spawnPoint);
+
 	cb("Adding neutral player");
 	game->game->addPlayer(mapFaction, Color::White, {0, 0}, NEUTRAL_TEAM, true);
 

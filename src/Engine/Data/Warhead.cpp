@@ -2,6 +2,7 @@
 // Created by PinkySmile on 13/08/2026.
 //
 
+#include <cmath>
 #include <sol/sol.hpp>
 #include "nlohmann/json.hpp"
 #include "Warhead.hpp"
@@ -55,6 +56,13 @@ void Warhead::loadArmor(const std::string &origin, const nlohmann::json &data)
 unsigned Warhead::getRadius() const
 {
 	return this->_radius;
+}
+
+void Warhead::applyScale(float scale)
+{
+	unsigned radius = static_cast<unsigned>(std::lround(this->_radius * scale));
+
+	this->_radius = this->_radius != 0 && radius == 0 ? 1 : radius;
 }
 
 DamageType Warhead::getDmgType() const

@@ -2,6 +2,7 @@
 // Created by PinkySmile on 27/09/2026.
 //
 
+#include <cmath>
 #include <nlohmann/json.hpp>
 #include <sol/sol.hpp>
 #include "Extra.hpp"
@@ -126,6 +127,25 @@ Vector2f Position::getPosition(const Vector2f &target, const MapState &map, Vect
 			return result2;
 	}
 	return result;
+}
+
+void Position::applyScale(float scale)
+{
+	if (!std::isnan(this->pos.x))
+		this->pos.x *= scale;
+	if (!std::isnan(this->pos.y))
+		this->pos.y *= scale;
+}
+
+void ExtraSpawn::applyScale(float scale)
+{
+	this->pos.applyScale(scale);
+	if (this->dest)
+		this->dest->applyScale(scale);
+	if (this->out)
+		this->out->applyScale(scale);
+	for (auto &child : this->carry)
+		child.applyScale(scale);
 }
 
 void Position::pushUserType(sol::state &state)

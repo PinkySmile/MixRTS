@@ -387,6 +387,10 @@ void GameObject::_displayAnim(sf::RenderTarget &canvas, Animation &anim, Vector2
 		return;
 
 	auto [sprite, shader] = anim.getSprite(canvas, this->_position);
+	float scale = this->_base ? this->_base->getObjectScale() : 1.f;
+
+	Animation::scaleSprite(sprite, scale);
+
 	auto pos = sprite.getPosition();
 
 	sprite.setPosition({
@@ -414,7 +418,11 @@ void GameObject::_displayAnim(sf::RenderTarget &canvas, Animation &anim, Vector2
 
 		if (this->_stealthReverse)
 			frame = mask.size() - 1 - frame;
-		drawSpriteMasked(canvas, sprite, anim.getBlending(), mask[frame].getSprite(canvas, this->_position).sprite, shader);
+		Sprite maskSprite = mask[frame].getSprite(canvas, this->_position).sprite;
+
+		Animation::scaleSprite(maskSprite, scale);
+		maskSprite.setPosition(sprite.getPosition());
+		drawSpriteMasked(canvas, sprite, anim.getBlending(), maskSprite, shader);
 	} else if (appearance == APPEARANCE_NORMAL)
 		drawSpriteBlended(canvas, sprite, anim.getBlending(), shader);
 }
@@ -1230,6 +1238,77 @@ GameObject::~GameObject() = default;
 GameObject *GameObject::copy() const
 {
 	return new GameObject(*this);
+}
+
+static void scaleOrderDist(Order &order, float scale)
+{
+	if (auto *wait = std::get_if<WaitPickupOrder>(&order)) {
+		wait->dist *= scale;
+		if (wait->other)
+			scaleOrderDist(*wait->other, scale);
+	}
+}
+
+void GameObject::applyScale(float scale)
+{
+	auto scaleInt = [scale](int value) {
+		return static_cast<int>(std::lround(value * scale));
+	};
+	auto scaleU = [scale](unsigned value) {
+		unsigned scaled = static_cast<unsigned>(std::lround(value * scale));
+
+		return value != 0 && scaled == 0 ? 1 : scaled;
+	};
+
+	this->_size.x = scaleU(this->_size.x);
+	this->_size.y = scaleU(this->_size.y);
+	this->_selectBox.position.x = scaleInt(this->_selectBox.position.x);
+	this->_selectBox.position.y = scaleInt(this->_selectBox.position.y);
+	this->_selectBox.size.x = scaleInt(this->_selectBox.size.x);
+	this->_selectBox.size.y = scaleInt(this->_selectBox.size.y);
+	this->_skirt.position.x = scaleInt(this->_skirt.position.x);
+	this->_skirt.position.y = scaleInt(this->_skirt.position.y);
+	this->_point.x = scaleInt(this->_point.x);
+	this->_point.y = scaleInt(this->_point.y);
+	if (this->_spawnOffset) {
+		this->_spawnOffset->x = scaleInt(this->_spawnOffset->x);
+		this->_spawnOffset->y = scaleInt(this->_spawnOffset->y);
+	}
+	if (this->_exitOffset) {
+		this->_exitOffset->x = scaleInt(this->_exitOffset->x);
+		this->_exitOffset->y = scaleInt(this->_exitOffset->y);
+	}
+	if (this->_onDeploy && this->_onDeploy->spawnBuilding) {
+		this->_onDeploy->spawnBuilding->offset.x = scaleInt(this->_onDeploy->spawnBuilding->offset.x);
+		this->_onDeploy->spawnBuilding->offset.y = scaleInt(this->_onDeploy->spawnBuilding->offset.y);
+	}
+	this->_speed *= scale;
+	this->_minSpeed *= scale;
+	this->_acceleration *= scale;
+	this->_inaccuracy *= scale;
+	this->_altitude = scaleInt(this->_altitude);
+	if (this->_decel.dist2 != 0) {
+		this->_decel.dist2 *= scale * scale;
+		this->_decel.step *= scale;
+		this->_decel.min *= scale;
+	}
+	this->_pickupDistMin *= scale;
+	for (auto &turret : this->_turrets)
+		turret.offset *= scale;
+	for (auto &death : this->_deathAnims) {
+		death.variance *= scale;
+		death.projectilesTarget.first.x = scaleInt(death.projectilesTarget.first.x);
+		death.projectilesTarget.first.y = scaleInt(death.projectilesTarget.first.y);
+		death.projectilesTarget.second.x = scaleInt(death.projectilesTarget.second.x);
+		death.projectilesTarget.second.y = scaleInt(death.projectilesTarget.second.y);
+		if (death.shake)
+			death.shake->power = scaleU(death.shake->power);
+	}
+	if (this->_extraSpawn)
+		this->_extraSpawn->applyScale(scale);
+	this->_spawnParams.pos.applyScale(scale);
+	if (this->_idleOrder)
+		scaleOrderDist(*this->_idleOrder, scale);
 }
 
 
@@ -5540,7 +5619,8 @@ void ObjectTurret::render(sf::RenderTarget &canvas, int layer)
 {
 	unsigned direction = angleToDirection(this->angle, this->anims.size());
 	double recoilAngle = this->angle - M_PI;
-	Vector2d recoilOffset = {(std::log(this->recoilMax + 1) - std::log(this->recoilMax + 1 - this->recoilTimer)) * 2, 0};
+	float scale = this->parent->getFaction().getObjectScale();
+	Vector2d recoilOffset = {(std::log(this->recoilMax + 1) - std::log(this->recoilMax + 1 - this->recoilTimer)) * 2 * scale, 0};
 
 	if (this->anims[direction].getLayer() == layer)
 		this->parent->_displayAnim(canvas, this->anims[direction].getAnim(), this->offset + recoilOffset.rotation(recoilAngle, {0, 0}));

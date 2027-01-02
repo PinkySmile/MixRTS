@@ -107,6 +107,7 @@ public:
 	[[nodiscard]] WeaponNeeds getNeeds() const;
 	[[nodiscard]] bool hitsGround() const;
 	[[nodiscard]] bool hitsAir() const;
+	void applyScale(float scale);
 
 	static void pushUserType(sol::state &state);
 };

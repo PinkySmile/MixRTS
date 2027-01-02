@@ -183,6 +183,8 @@ public:
 	//! Sets the camera zoom: 1 is the native resolution, 2 shows everything twice as big, 0.5 twice as small.
 	void setCameraZoom(float zoom);
 	[[nodiscard]] float getCameraZoom() const;
+	//! Sets zoom from the controlling player's faction grid versus the map tile size.
+	void applyDefaultCameraZoom();
 	//! Position, in the world, of what is displayed in the top left corner of the screen.
 	[[nodiscard]] Vector2f getCameraTranslate() const;
 	//! Size, in world units, of the part of the screen that isn't covered by the UI at the current zoom.
@@ -304,6 +306,8 @@ private:
 	//! Live objects keep template pointers into the faction they were copied from.
 	//! Those addresses are not the ones build() registered, so record them as aliases.
 	void _aliasRegistrySources();
+	void _applyFactionMapScales();
+	[[nodiscard]] float _scrollSpeed() const;
 	void _unlockAll();
 	void _recomputeLocked();
 

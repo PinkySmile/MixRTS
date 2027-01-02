@@ -36,6 +36,7 @@ private:
 	uint32_t _templateId = 0;
 	//! Player whose color was applied, or UINT32_MAX when the effect is untinted.
 	uint32_t _ownerIndex = UINT32_MAX;
+	float _drawScale = 1;
 
 public:
 	Effect(
@@ -59,6 +60,7 @@ public:
 	void loadPlayback(class StateReader &in);
 	[[nodiscard]] Vector2f getPosition() const;
 	[[nodiscard]] int getLayer() const;
+	void applyScale(float scale);
 
 	static void pushUserType(sol::state &state);
 };

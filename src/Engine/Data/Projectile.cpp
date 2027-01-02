@@ -262,6 +262,12 @@ void Projectile::update()
 void Projectile::_displayAnim(sf::RenderTarget &canvas, Animation &anim, Vector2f offset) const
 {
 	auto [sprite, shader] = anim.getSprite(canvas, this->_position);
+	float scale = 1.f;
+
+	if (this->_parent)
+		scale = this->_parent->getFaction().getObjectScale();
+	Animation::scaleSprite(sprite, scale);
+
 	auto pos = sprite.getPosition();
 	sf::RenderStates states;
 

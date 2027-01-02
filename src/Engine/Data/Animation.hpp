@@ -41,6 +41,8 @@ public:
 	Vector2f getOffset() const;
 	Vector2u getSize() const;
 	[[nodiscard]] unsigned preload(HSLColor color) const;
+	//! Scales a sprite prepared by getSprite(), including mirrored origins.
+	static void scaleSprite(Sprite &sprite, float scale);
 
 	static void pushUserType(sol::state &state);
 

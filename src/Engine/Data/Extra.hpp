@@ -32,6 +32,7 @@ struct MYDLL_API Position {
 	Position() = default;
 	Position(const nlohmann::json &json);
 	[[nodiscard]] Vector2f getPosition(const Vector2f &target, const MapState &map, Vector2f extraOffset) const;
+	void applyScale(float scale);
 
 	static void pushUserType(sol::state &state);
 
@@ -49,6 +50,7 @@ struct MYDLL_API ExtraSpawn {
 	std::vector<ExtraSpawn> carry;
 
 	ExtraSpawn(const Mod &base, const nlohmann::json &json);
+	void applyScale(float scale);
 
 	static void pushUserType(sol::state &state);
 };

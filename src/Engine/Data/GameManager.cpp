@@ -176,6 +176,51 @@ void GameManager::loadMap(const std::string &relPath)
 	//size_t y = std::ceil(this->_map.grid.gridSize.y * this->_map.grid.tileSize.y / static_cast<float>(QUADRANT_SIZE_Y));
 
 	//this->_map.quadrants.resize(x * y);
+	this->_applyFactionMapScales();
+}
+
+void GameManager::_applyFactionMapScales()
+{
+	std::set<Faction *> sources;
+
+	for (Faction &faction : this->_factions)
+		for (auto &object : faction.getObjects())
+			if (object.second->_base && object.second->_base != &faction)
+				sources.insert(const_cast<Faction *>(object.second->_base));
+	for (Faction *source : sources)
+		source->applyMapScale(this->_map.grid.tileSize);
+	for (Faction &faction : this->_factions) {
+		bool sharedObjects = false;
+
+		for (auto &object : faction.getObjects())
+			if (object.second->_base && object.second->_base != &faction) {
+				sharedObjects = true;
+				break;
+			}
+		faction.applyMapScale(this->_map.grid.tileSize, !sharedObjects);
+	}
+}
+
+#define SCROLL_SPEED 24
+
+float GameManager::_scrollSpeed() const
+{
+	size_t controlled = this->getControlledPlayer();
+
+	if (controlled >= this->_players.size())
+		return SCROLL_SPEED;
+	return SCROLL_SPEED * this->_factions[this->_players[controlled].state.factionIndex].getObjectScale();
+}
+
+void GameManager::applyDefaultCameraZoom()
+{
+	size_t controlled = this->getControlledPlayer();
+
+	if (controlled >= this->_players.size()) {
+		this->setCameraZoom(1);
+		return;
+	}
+	this->setCameraZoom(this->_factions[this->_players[controlled].state.factionIndex].getViewScale());
 }
 
 void GameManager::addPlayer(size_t factionIndex, const HSLColor &color, Vector2i startingArea, unsigned team, bool spawnStartingObjects)
@@ -211,8 +256,6 @@ void GameManager::addPlayer(size_t factionIndex, const HSLColor &color, Vector2i
 	}
 }
 
-#define SCROLL_SPEED 24
-
 void GameManager::scrollUp()
 {
 	if (game->paused || this->_inputLocked || this->_simulated)
@@ -220,7 +263,7 @@ void GameManager::scrollUp()
 
 	Vector2f visible = this->getVisibleSize();
 
-	this->_cameraTranslate.y -= SCROLL_SPEED;
+	this->_cameraTranslate.y -= this->_scrollSpeed();
 	if (this->debugOptions.limitCamera)
 		this->_cameraTranslate.y = std::max<float>(this->_cameraTranslate.y, -UI_TOP_BAR_HEIGHT * guiScale / this->_cameraZoom);
 	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
@@ -233,7 +276,7 @@ void GameManager::scrollDown()
 
 	Vector2f visible = this->getVisibleSize();
 
-	this->_cameraTranslate.y += SCROLL_SPEED;
+	this->_cameraTranslate.y += this->_scrollSpeed();
 	if (this->debugOptions.limitCamera)
 		this->_cameraTranslate.y = std::min<float>(this->_cameraTranslate.y, static_cast<float>(this->_map.grid.gridSize.y - 1) * this->_map.grid.tileSize.y - visible.y);
 	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
@@ -246,7 +289,7 @@ void GameManager::scrollLeft()
 
 	Vector2f visible = this->getVisibleSize();
 
-	this->_cameraTranslate.x -= SCROLL_SPEED;
+	this->_cameraTranslate.x -= this->_scrollSpeed();
 	if (this->debugOptions.limitCamera)
 		this->_cameraTranslate.x = std::max<float>(this->_cameraTranslate.x, 0);
 	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
@@ -259,7 +302,7 @@ void GameManager::scrollRight()
 
 	Vector2f visible = this->getVisibleSize();
 
-	this->_cameraTranslate.x += SCROLL_SPEED;
+	this->_cameraTranslate.x += this->_scrollSpeed();
 	if (this->debugOptions.limitCamera)
 		this->_cameraTranslate.x = std::min<float>(this->_cameraTranslate.x, static_cast<float>(this->_map.grid.gridSize.x) * this->_map.grid.tileSize.x - visible.x);
 	game->soundMgr.setCamera(this->_cameraTranslate + visible / 2, visible);
@@ -280,20 +323,20 @@ void GameManager::_checkScroll()
 	if (pos.y == 0) {
 		cursor = UI::CURSOR_SCROLL_TOP;
 		if (moveCamera)
-			this->_cameraTranslate.y -= SCROLL_SPEED;
+			this->_cameraTranslate.y -= this->_scrollSpeed();
 	} else if (pos.y == static_cast<int>(size.y) - 1) {
 		cursor = UI::CURSOR_SCROLL_BOTTOM;
 		if (moveCamera)
-			this->_cameraTranslate.y += SCROLL_SPEED;
+			this->_cameraTranslate.y += this->_scrollSpeed();
 	}
 	if (pos.x == 0) {
 		cursor += UI::CURSOR_HORZ_LEFT;
 		if (moveCamera)
-			this->_cameraTranslate.x -= SCROLL_SPEED;
+			this->_cameraTranslate.x -= this->_scrollSpeed();
 	} else if (pos.x == static_cast<int>(size.x) - 1) {
 		cursor += UI::CURSOR_HORZ_RIGHT;
 		if (moveCamera)
-			this->_cameraTranslate.x += SCROLL_SPEED;
+			this->_cameraTranslate.x += this->_scrollSpeed();
 	}
 
 	Vector2f visible = this->getVisibleSize();
@@ -870,6 +913,7 @@ void GameManager::setControlledPlayer(size_t index)
 	for (size_t i = 0; i < this->_players.size(); i++)
 		if (this->_players[i].isEnabled() != (index == i))
 			this->_players[i].setEnabled(index == i);
+	this->applyDefaultCameraZoom();
 }
 
 void GameManager::debugNextPlayer()

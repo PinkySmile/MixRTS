@@ -119,6 +119,9 @@ private:
 	std::string _definition;
 	std::vector<Animation> _preview;
 	Vector2u _previewSize;
+	Vector2u _grid{0, 0};
+	float _objectScale = 1;
+	float _appliedScale = 1;
 	mutable SharedLibrary _sl = nullptr;
 	bool _selectable = true;
 	bool _regressTech;
@@ -139,6 +142,9 @@ public:
 	Faction(const Mod &base, const std::string &name, const nlohmann::json &data);
 	~Faction();
 	void load(const std::vector<std::string> &allFactions);
+	//! Scales authored pixel values so this faction fits \a mapTile. Safe to call again for a new map.
+	//! \a scaleObjects is false when this faction shares object templates with another faction that already scaled them.
+	void applyMapScale(Vector2u mapTile, bool scaleObjects = true);
 	[[nodiscard]] const std::optional<std::string> &getPrimaryQueue() const;
 	[[nodiscard]] const std::unordered_map<std::string, MultiSound> &getSounds() const;
 	[[nodiscard]] const std::unordered_map<std::string, Upgrade> &getUpgrades() const;
@@ -166,6 +172,9 @@ public:
 	[[nodiscard]] const std::unordered_map<std::string, FactionQueue> &getQueues() const;
 	[[nodiscard]] std::vector<Animation> &getPreview();
 	[[nodiscard]] Vector2u getPreviewSize() const;
+	[[nodiscard]] Vector2u getGrid() const;
+	[[nodiscard]] float getObjectScale() const;
+	[[nodiscard]] float getViewScale() const;
 	[[nodiscard]] std::optional<std::filesystem::path> getResourceIcon(const std::string &name) const;
 
 	[[nodiscard]] std::unordered_map<std::string, MultiSound> &getSounds();

@@ -598,6 +598,8 @@ public:
 	std::vector<GameObject *> linkChildren;
 
 	virtual GameObject *copy() const;
+	//! Scales authored pixel values by \a scale. Tile counts stay unchanged.
+	void applyScale(float scale);
 	virtual void update();
 	void clean();
 	virtual void render(sf::RenderTarget &canvas, int layer);

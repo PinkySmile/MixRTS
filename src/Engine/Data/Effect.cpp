@@ -94,6 +94,7 @@ void Effect::render(sf::RenderTarget &canvas)
 
 	states.shader = shader;
 	sprite.setColor(sf::Color{0xFF, 0xFF, 0xFF, static_cast<std::uint8_t>(0xFF * this->_opacity)});
+	Animation::scaleSprite(sprite, this->_drawScale);
 	sprite.setPosition({
 		sprite.getPosition().x + this->_position.x,
 		sprite.getPosition().y + this->_position.y
@@ -182,6 +183,12 @@ void Effect::loadPlayback(StateReader &in)
 int Effect::getLayer() const
 {
 	return this->_layer;
+}
+
+void Effect::applyScale(float scale)
+{
+	this->_speed *= scale;
+	this->_drawScale *= scale;
 }
 
 void Effect::playSound() const
