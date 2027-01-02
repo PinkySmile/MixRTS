@@ -260,30 +260,33 @@ bool GameObject::_shortenOrder(Order &o)
 }
 
 //! Draws \a sprite on the screen with the blending of an animation.
-static void drawSpriteBlended(const sf::Drawable &sprite, Animation::Blending blending)
+static void drawSpriteBlended(sf::RenderTarget &canvas, const sf::Drawable &sprite, Animation::Blending blending, sf::Shader *shader = nullptr)
 {
 	using Factor = sf::BlendMode::Factor;
 	using Equation = sf::BlendMode::Equation;
+	sf::RenderStates states;
 
+	states.shader = shader;
 	switch (blending) {
 	case Animation::BLEND_ADD:
-		game->screen->draw(sprite, sf::BlendAdd);
+		states.blendMode = sf::BlendAdd;
 		break;
 	case Animation::BLEND_SUB:
-		game->screen->draw(sprite, sf::BlendMode{
+		states.blendMode = sf::BlendMode{
 			Factor::SrcAlpha, Factor::One, Equation::ReverseSubtract,
 			Factor::One, Factor::One, Equation::ReverseSubtract
-		});
+		};
 		break;
 	case Animation::BLEND_ALPHA:
-		game->screen->draw(sprite, sf::BlendAlpha);
+		states.blendMode = sf::BlendAlpha;
 		break;
 	}
+	canvas.draw(sprite, states);
 }
 
 //! Draws \a sprite keeping only the parts that are not hidden by \a mask.
 //! The mask is stretched over the sprite. Where the mask is transparent, the sprite disappears.
-static void drawSpriteMasked(Sprite &sprite, Animation::Blending blending, Sprite &mask)
+static void drawSpriteMasked(sf::RenderTarget &canvas, Sprite &sprite, Animation::Blending blending, Sprite &mask, sf::Shader *shader = nullptr)
 {
 	// Shared by all the objects. Only grows. Never freed on purpose: it must not outlive the graphical context.
 	static sf::RenderTexture *scratch = nullptr;
@@ -292,7 +295,7 @@ static void drawSpriteMasked(Sprite &sprite, Animation::Blending blending, Sprit
 	Vector2u maskSize = mask.getTextureSize();
 
 	if (size.x == 0 || size.y == 0 || maskSize.x == 0 || maskSize.y == 0)
-		return drawSpriteBlended(sprite, blending);
+		return drawSpriteBlended(canvas, sprite, blending, shader);
 	if (!scratch || scratch->getSize().x < size.x || scratch->getSize().y < size.y) {
 		sf::Vector2u newSize{size.x, size.y};
 
@@ -332,10 +335,10 @@ static void drawSpriteMasked(Sprite &sprite, Animation::Blending blending, Sprit
 
 	result.setPosition(oldPos);
 	result.setColor(oldColor);
-	drawSpriteBlended(result, blending);
+	drawSpriteBlended(canvas, result, blending, shader);
 }
 
-void GameObject::_displayAnim(Animation &anim, Vector2f offset) const
+void GameObject::_displayAnim(sf::RenderTarget &canvas, Animation &anim, Vector2f offset) const
 {
 	enum Appearance {
 		APPEARANCE_NORMAL,
@@ -383,7 +386,7 @@ void GameObject::_displayAnim(Animation &anim, Vector2f offset) const
 	if (appearance == APPEARANCE_HIDDEN)
 		return;
 
-	Sprite &sprite = anim.getSprite();
+	auto [sprite, shader] = anim.getSprite(canvas, this->_position);
 	auto pos = sprite.getPosition();
 
 	sprite.setPosition({
@@ -392,7 +395,7 @@ void GameObject::_displayAnim(Animation &anim, Vector2f offset) const
 	});
 	if (this->_altitude != 0) {
 		sprite.setColor(sf::Color{0, 0, 0, 0x80});
-		drawSpriteBlended(sprite, anim.getBlending());
+		drawSpriteBlended(canvas, sprite, anim.getBlending());
 		sprite.setPosition({
 			pos.x + this->_position.x + offset.x,
 			pos.y + this->_position.y + offset.y - this->_altitude
@@ -402,7 +405,7 @@ void GameObject::_displayAnim(Animation &anim, Vector2f offset) const
 	if (appearance == APPEARANCE_ALLY_CLOAKED || appearance == APPEARANCE_MASKED_ALLY) {
 		// What allies see of a cloaked object (the sprite tinted, or translucent)
 		sprite.setColor(this->_stealth->allyColor);
-		drawSpriteBlended(sprite, anim.getBlending());
+		drawSpriteBlended(canvas, sprite, anim.getBlending(), shader);
 	}
 	sprite.setColor(sf::Color::White);
 	if (appearance == APPEARANCE_MASKED || appearance == APPEARANCE_MASKED_ALLY) {
@@ -411,9 +414,9 @@ void GameObject::_displayAnim(Animation &anim, Vector2f offset) const
 
 		if (this->_stealthReverse)
 			frame = mask.size() - 1 - frame;
-		drawSpriteMasked(sprite, anim.getBlending(), mask[frame].getSprite());
+		drawSpriteMasked(canvas, sprite, anim.getBlending(), mask[frame].getSprite(canvas, this->_position).sprite, shader);
 	} else if (appearance == APPEARANCE_NORMAL)
-		drawSpriteBlended(sprite, anim.getBlending());
+		drawSpriteBlended(canvas, sprite, anim.getBlending(), shader);
 }
 
 GameObject::GameObject(const GameObject &g) :
@@ -3258,7 +3261,7 @@ void GameObject::clean()
 		this->linkParent = nullptr;
 }
 
-void GameObject::drawSkirt() const
+void GameObject::drawSkirt(sf::RenderTarget &canvas) const
 {
 	if (this->_skirt.size.x == 0 || this->_skirt.size.y == 0)
 		return;
@@ -3299,21 +3302,21 @@ void GameObject::drawSkirt() const
 				),
 				sf::Vector2i(lmap.grid.tileSize)
 			});
-			game->screen->displayElement(sprite);
+			canvas.draw(sprite);
 		}
 	}
 }
 
-void GameObject::render(int layer)
+void GameObject::render(sf::RenderTarget &canvas, int layer)
 {
 	if (this->_spawnDelay)
 		return;
 	if (this->_repairing && this->_repairAnim && (*this->_repairAnim)())
-		this->_displayAnim(this->_repairAnim->getAnim(), this->_size / 2);
+		this->_displayAnim(canvas, this->_repairAnim->getAnim(), this->_size / 2);
 	if (this->_deathAnim) {
 		if (this->_deathAnim->anim && !this->_animFinished) {
 			if ((*this->_deathAnim->anim)() && this->_deathAnim->anim->getLayer() == layer)
-				this->_displayAnim(this->_deathAnim->anim->getAnim());
+				this->_displayAnim(canvas, this->_deathAnim->anim->getAnim());
 			return;
 		}
 		if (this->_deathAnim->stayTime && this->_gpTimerU[3] >= *this->_deathAnim->stayTime)
@@ -3322,7 +3325,7 @@ void GameObject::render(int layer)
 			return;
 	}
 	if (layer == -1 && this->manager->debugOptions.showSkirts)
-		this->drawSkirt();
+		this->drawSkirt(canvas);
 
 	bool display = true;
 
@@ -3338,72 +3341,72 @@ void GameObject::render(int layer)
 				if (!this->_connectTo.empty()) {
 					for (auto &anim : this->_anims[this->_connectedMask])
 						if (anim() && anim.getLayer() == layer)
-							this->_displayAnim(anim.getAnim());
+							this->_displayAnim(canvas, anim.getAnim());
 				} else if (this->_shooting && !this->_fireAnim.empty()) {
 					auto &anim = this->_fireAnim[this->getDirection()];
 
 					if (anim() && anim.getLayer() == layer)
-						this->_displayAnim(anim.getAnim());
+						this->_displayAnim(canvas, anim.getAnim());
 				} else if (this->_moving && !this->_moveAnim.empty()) {
 					auto &anim = this->_moveAnim[this->getDirection()];
 
 					if (anim() && anim.getLayer() == layer)
-						this->_displayAnim(anim.getAnim());
+						this->_displayAnim(canvas, anim.getAnim());
 				} else if (this->_currentIdle) {
 					auto &anim = this->_idleAnims[this->_currentIdle - 1];
 
 					if (anim() && anim.getLayer() == layer)
-						this->_displayAnim(anim.getAnim());
+						this->_displayAnim(canvas, anim.getAnim());
 				} else for (auto &anim : this->_anims[a])
 					if (anim() && anim.getLayer() == layer)
-						this->_displayAnim(anim.getAnim());
+						this->_displayAnim(canvas, anim.getAnim());
 			} else {
 				if (this->_shooting && !this->_crawlFireAnim.empty()) {
 					auto &anim = this->_crawlFireAnim[this->getDirection()];
 
 					if (anim() && anim.getLayer() == layer)
-						this->_displayAnim(anim.getAnim());
+						this->_displayAnim(canvas, anim.getAnim());
 				} else if (this->_moving && !this->_crawlAnim.empty()) {
 					auto &anim = this->_crawlAnim[this->getDirection()];
 
 					if (anim() && anim.getLayer() == layer)
-						this->_displayAnim(anim.getAnim());
+						this->_displayAnim(canvas, anim.getAnim());
 				} else {
 					auto &anim = this->_crouchAnim[this->getDirection()];
 
 					if (anim() && anim.getLayer() == layer)
-						this->_displayAnim(anim.getAnim());
+						this->_displayAnim(canvas, anim.getAnim());
 				}
 			}
 		}
 		if (this->_dumping && (*this->_dump->during)() && this->_dump->during->getLayer() == layer)
-			this->_displayAnim(this->_dump->during->getAnim());
+			this->_displayAnim(canvas, this->_dump->during->getAnim());
 		if (this->_dumpStop && (*this->_dump->stop)() && this->_dump->stop->getLayer() == layer)
-			this->_displayAnim(this->_dump->stop->getAnim());
+			this->_displayAnim(canvas, this->_dump->stop->getAnim());
 		if (this->_dumpStart && (*this->_dump->start)() && this->_dump->start->getLayer() == layer)
-			this->_displayAnim(this->_dump->start->getAnim());
+			this->_displayAnim(canvas, this->_dump->start->getAnim());
 		if (!this->_harvestAnims.empty() && this->_harvesting) {
 			auto dir = angleToDirection(this->_facingAngle, this->_harvestAnims.size());
 			auto &anim = this->_harvestAnims[dir];
 
 			if (anim() && anim.getLayer() == layer)
-				this->_displayAnim(anim.getAnim());
+				this->_displayAnim(canvas, anim.getAnim());
 		}
 		for (auto &turret : this->_turrets)
-			turret.render(layer);
+			turret.render(canvas, layer);
 	}
 
 	if (this->_built) {
 		if (this->_buildAnim && (*this->_buildAnim)() && layer == this->_buildAnim->getLayer())
-			this->_displayAnim(this->_buildAnim->getAnim());
+			this->_displayAnim(canvas, this->_buildAnim->getAnim());
 	} else if (this->_sold) {
 		if (this->_sellAnim && (*this->_sellAnim)() && layer == this->_sellAnim->getLayer())
-			this->_displayAnim(this->_sellAnim->getAnim());
+			this->_displayAnim(canvas, this->_sellAnim->getAnim());
 	} else {
 		if (this->_produced &&  this->_producedAnim && (*this->_producedAnim)() && layer == this->_producedAnim->getLayer())
-			this->_displayAnim(this->_producedAnim->getAnim());
+			this->_displayAnim(canvas, this->_producedAnim->getAnim());
 		if (this->_producing && this->_producingAnim && (*this->_producingAnim)() && layer == this->_producingAnim->getLayer())
-			this->_displayAnim(this->_producingAnim->getAnim());
+			this->_displayAnim(canvas, this->_producingAnim->getAnim());
 	}
 }
 
@@ -4872,7 +4875,7 @@ void GameObject::setDirection(float angle)
 	this->_facingAngle = angle;
 }
 
-void GameObject::renderPathFindingPath() const
+void GameObject::renderPathFindingPath(sf::RenderTarget &canvas) const
 {
 	if (!this->_pathCached)
 		return;
@@ -4887,13 +4890,13 @@ void GameObject::renderPathFindingPath() const
 		arr[i].position = this->_pathCache[i - 1] + off + this->_size / 2;
 		arr[i].color = sf::Color::Blue;
 	}
-	game->screen->draw(arr);
+	canvas.draw(arr);
 
 	arr2[0].position = this->_position + this->_size / 2;
 	arr2[0].color = sf::Color::Green;
 	arr2[1].position = this->_cachedDest + this->map->tileSize / 2;
 	arr2[1].color = sf::Color::Green;
-	game->screen->draw(arr2);
+	canvas.draw(arr2);
 
 	if (this->_cachedDebug.getSize().x != 0 && this->_cachedDebug.getSize().y != 0) {
 		if (!this->_cachedDebugTexLoaded) {
@@ -4908,7 +4911,7 @@ void GameObject::renderPathFindingPath() const
 		scale.y /= this->_cachedDebugTex.getSize().y;
 		sprite.setPosition({0, 0});
 		sprite.setScale(scale);
-		game->screen->draw(sprite);
+		canvas.draw(sprite);
 	}
 }
 
@@ -5533,14 +5536,14 @@ void ObjectTurret::update()
 	}
 }
 
-void ObjectTurret::render(int layer)
+void ObjectTurret::render(sf::RenderTarget &canvas, int layer)
 {
 	unsigned direction = angleToDirection(this->angle, this->anims.size());
 	double recoilAngle = this->angle - M_PI;
 	Vector2d recoilOffset = {(std::log(this->recoilMax + 1) - std::log(this->recoilMax + 1 - this->recoilTimer)) * 2, 0};
 
 	if (this->anims[direction].getLayer() == layer)
-		this->parent->_displayAnim(this->anims[direction].getAnim(), this->offset + recoilOffset.rotation(recoilAngle, {0, 0}));
+		this->parent->_displayAnim(canvas, this->anims[direction].getAnim(), this->offset + recoilOffset.rotation(recoilAngle, {0, 0}));
 }
 
 ObjectDeathParams::ObjectDeathParams(
@@ -5761,13 +5764,13 @@ void GameObject::pushUserType(sol::state &state)
 	type["detector_range"] = sol::property(&GameObject::getDetectorRange);
 	type["is_hidden_from"] = &GameObject::isHiddenFrom;
 	type["update"] = &GameObject::update;
-	type["render"] = &GameObject::render;
+	type["render"] = [](GameObject &object, int layer) { object.render(game->screen->getRenderTarget(), layer); };
 	type["deploy"] = &GameObject::deploy;
 	type["built"] = &GameObject::built;
 	type["exec_cb"] = &GameObject::execCb;
 	type["crushedBy"] = &GameObject::crushedBy;
 	type["bottom"] = sol::property(&GameObject::getBottom);
-	type["draw_skirt"] = &GameObject::drawSkirt;
+	type["draw_skirt"] = [](GameObject &object) { object.drawSkirt(game->screen->getRenderTarget()); };
 	type["heal"] = &GameObject::heal;
 	type["damage"] = &GameObject::damage;
 	type["harvest"] = sol::overload(
@@ -5788,7 +5791,7 @@ void GameObject::pushUserType(sol::state &state)
 	type["select"] = &GameObject::select;
 	type["play_built_sound"] = &GameObject::playBuiltSound;
 	type["clear_orders"] = &GameObject::clearOrders;
-	type["render_path_finding_path"] = &GameObject::renderPathFindingPath;
+	type["render_path_finding_path"] = [](const GameObject &object) { object.renderPathFindingPath(game->screen->getRenderTarget()); };
 	type["play_do_sound"] = &GameObject::playDoSound;
 	type["clear_primary_dump"] = &GameObject::clearPrimaryDump;
 	type["produced"] = &GameObject::produced;

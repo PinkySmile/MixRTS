@@ -31,9 +31,9 @@ void MockedUI::playEVA(EVASound sound, unsigned expireIn, unsigned priority, uns
 	this->_wrapped->playEVA(sound, expireIn, priority, cooldown, args);
 }
 
-void MockedUI::renderUI()
+void MockedUI::renderUI(sf::RenderTarget &canvas)
 {
-	this->_wrapped->renderUI();
+	this->_wrapped->renderUI(canvas);
 }
 
 void MockedUI::updateRender()
@@ -71,12 +71,12 @@ void MockedUI::update()
 	this->_wrapped->update();
 }
 
-void MockedUI::render()
+void MockedUI::render(sf::RenderTarget &canvas)
 {
-	this->_wrapped->render();
+	this->_wrapped->render(canvas);
 }
 
-void MockedUI::_displaySelectedObjectUI(const GameObject &)
+void MockedUI::_displaySelectedObjectUI(sf::RenderTarget &, const GameObject &)
 {
 	// Unreachable, see the declaration in MockedUI.hpp.
 }

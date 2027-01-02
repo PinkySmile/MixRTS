@@ -28,7 +28,7 @@ public:
 
 	void setEnabled(bool enabled) override;
 	void playEVA(EVASound sound, unsigned expireIn, unsigned priority, unsigned cooldown, const std::string &args = "") override;
-	void renderUI() override;
+	void renderUI(sf::RenderTarget &canvas) override;
 	void updateRender() override;
 	void onCancel(Vector2i absPos) override;
 	void tileClicked(Vector2i absPos) override;
@@ -36,7 +36,7 @@ public:
 	void mouseReleased(Vector2i absPos) override;
 	void onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bool meta) override;
 	void update() override;
-	void render() override;
+	void render(sf::RenderTarget &canvas) override;
 
 	//! Fake events pushed here (typically by tests) are what pollEvent() (inherited
 	//! from UI, left unforwarded on purpose) will return. This is simply a public
@@ -47,7 +47,7 @@ protected:
 	//! Never actually reached: render() is forwarded to the wrapped UI's own
 	//! render(), which calls the wrapped UI's own _displaySelectedObjectUI()
 	//! instead of this one.
-	void _displaySelectedObjectUI(const GameObject &object) override;
+	void _displaySelectedObjectUI(sf::RenderTarget &canvas, const GameObject &object) override;
 
 private:
 	std::shared_ptr<UI> _wrapped;

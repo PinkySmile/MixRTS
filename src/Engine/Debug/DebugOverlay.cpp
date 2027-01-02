@@ -159,7 +159,7 @@ void DebugOverlay::_drawLine(Vector2f a, Vector2f b, sf::Color color)
 	array[0].color = color;
 	array[1].position = {b.x, b.y};
 	array[1].color = color;
-	game->screen->draw(array);
+	this->_canvas->draw(array);
 }
 
 void DebugOverlay::_drawRect(Vector2f pos, Vector2f size, sf::Color outline, sf::Color fill)
@@ -171,7 +171,7 @@ void DebugOverlay::_drawRect(Vector2f pos, Vector2f size, sf::Color outline, sf:
 	shape.setFillColor(fill);
 	shape.setOutlineColor(outline);
 	shape.setOutlineThickness(1);
-	game->screen->draw(shape);
+	this->_canvas->draw(shape);
 }
 
 void DebugOverlay::_drawCircle(Vector2f center, float radius, sf::Color outline, sf::Color fill)
@@ -183,7 +183,7 @@ void DebugOverlay::_drawCircle(Vector2f center, float radius, sf::Color outline,
 	shape.setFillColor(fill);
 	shape.setOutlineColor(outline);
 	shape.setOutlineThickness(1);
-	game->screen->draw(shape);
+	this->_canvas->draw(shape);
 }
 
 void DebugOverlay::_drawCross(Vector2f pos, float size, sf::Color color)
@@ -200,7 +200,7 @@ void DebugOverlay::_drawText(const std::string &str, Vector2f pos, sf::Color col
 	this->_text.setFillColor(color);
 	this->_text.setOutlineColor(withAlpha(sf::Color::Black, color.a));
 	this->_text.setOutlineThickness(1);
-	game->screen->draw(this->_text);
+	this->_canvas->draw(this->_text);
 }
 
 float DebugOverlay::_textWidth(const std::string &str, unsigned size)
@@ -210,8 +210,9 @@ float DebugOverlay::_textWidth(const std::string &str, unsigned size)
 	return this->_text.getLocalBounds().size.x;
 }
 
-void DebugOverlay::renderWorld()
+void DebugOverlay::renderWorld(sf::RenderTarget &canvas)
 {
+	this->_canvas = &canvas;
 	this->_aliveValid = false;
 #ifdef _DEBUG
 	auto &opts = this->_manager.debugOptions;
@@ -229,8 +230,9 @@ void DebugOverlay::renderWorld()
 #endif
 }
 
-void DebugOverlay::renderScreen()
+void DebugOverlay::renderScreen(sf::RenderTarget &canvas)
 {
+	this->_canvas = &canvas;
 	auto &opts = this->_manager.debugOptions;
 	bool inspector = false;
 
@@ -243,10 +245,10 @@ void DebugOverlay::renderScreen()
 		return;
 	}
 
-	sf::View old = game->screen->getView();
-	Vector2u size = game->screen->getSize();
+	sf::View old = canvas.getView();
+	Vector2u size = canvas.getSize();
 
-	game->screen->setView(sf::View{sf::FloatRect{
+	canvas.setView(sf::View{sf::FloatRect{
 		{0, 0},
 		{static_cast<float>(size.x), static_cast<float>(size.y)}
 	}});
@@ -256,14 +258,14 @@ void DebugOverlay::renderScreen()
 #endif
 	if (opts.perfGraph)
 		this->_renderPerformance();
-	game->screen->setView(old);
+	canvas.setView(old);
 	this->_aliveValid = false;
 }
 
 #ifdef _DEBUG
 void DebugOverlay::_renderRenderOrder()
 {
-	sf::View view = game->screen->getView();
+	sf::View view = this->_canvas->getView();
 	Vector2f center = toVec(view.getCenter());
 	Vector2f size = toVec(view.getSize());
 	float y = this->_manager._getCursorRenderKey();
@@ -318,7 +320,7 @@ void DebugOverlay::_renderInspectorWorld()
 				);
 			}
 			if (opts.inspectorPath)
-				obj->renderPathFindingPath();
+				obj->renderPathFindingPath(*this->_canvas);
 			first = false;
 		}
 	}
@@ -328,7 +330,7 @@ void DebugOverlay::_renderInspectorWorld()
 void DebugOverlay::_renderObjectTags()
 {
 	auto &opts = this->_manager.debugOptions;
-	sf::View view = game->screen->getView();
+	sf::View view = this->_canvas->getView();
 	Vector2f center = toVec(view.getCenter());
 	Vector2f halfSize = toVec(view.getSize()) / 2.f;
 	std::unordered_set<const GameObject *> tagged;
@@ -384,7 +386,7 @@ void DebugOverlay::_renderProjectiles()
 			}
 			array[i].position = {visual.x, visual.y};
 			array[i].color = ORANGE;
-			game->screen->draw(array);
+			this->_canvas->draw(array);
 		}
 
 		// Where it is going
@@ -400,7 +402,7 @@ void DebugOverlay::_renderProjectiles()
 					array[i + 1].position = {fall[i].position.x, fall[i].position.y - fall[i].height};
 					array[i + 1].color = sf::Color::Red;
 				}
-				game->screen->draw(array);
+				this->_canvas->draw(array);
 				this->_drawCross(fall.back().position, 5, sf::Color::Red);
 				this->_drawCircle(fall.back().position, 4, sf::Color::Red);
 			}
@@ -416,7 +418,7 @@ void DebugOverlay::_renderProjectiles()
 					array[i].position = {q.x, q.y - p.getArcHeight(q)};
 					array[i].color = sf::Color::Yellow;
 				}
-				game->screen->draw(array);
+				this->_canvas->draw(array);
 				label += " arc";
 			} else
 				this->_drawLine(visual, target, sf::Color::Yellow);
@@ -562,7 +564,7 @@ void DebugOverlay::_drawInfoColumns(const std::vector<std::pair<std::string, std
 	constexpr unsigned FONT_SIZE = 12;
 	constexpr float LINE_HEIGHT = 14;
 	constexpr float NAME_WIDTH = 110;
-	float screenHeight = game->screen->getSize().y;
+	float screenHeight = this->_canvas->getSize().y;
 	size_t perColumn = std::max<size_t>(1, (screenHeight - origin.y - 12) / LINE_HEIGHT);
 	float x = origin.x;
 
@@ -634,7 +636,7 @@ void DebugOverlay::_renderPerformance()
 {
 	auto &opts = this->_manager.debugOptions;
 	Profiler &profiler = Profiler::get();
-	Vector2u screen = game->screen->getSize();
+	Vector2u screen = this->_canvas->getSize();
 	Vector2f size = {640, 240};
 	Vector2f pos = {14, screen.y - size.y - 50.f};
 	auto stats = profiler.getFrameStats(opts.perfFrames);
@@ -725,7 +727,7 @@ void DebugOverlay::_renderPerfBars(Vector2f pos, Vector2f size)
 		if (total > used)
 			bars.add(x, y, std::max(barWidth - (barWidth > 3 ? 1 : 0), 1.f), y - (total - used) / 1e6 * scale, subtree ? sf::Color{0x50, 0x50, 0x50} : sf::Color{0x90, 0x90, 0x90});
 	}
-	game->screen->draw(bars.array);
+	this->_canvas->draw(bars.array);
 
 	// Reference lines
 	for (double ref : {5, 10, 20, 40}) {
@@ -791,8 +793,8 @@ void DebugOverlay::_renderPerfBars(Vector2f pos, Vector2f size)
 			width = std::max(width, this->_textWidth(line, 11));
 
 		float height = lines.size() * 13.f;
-		float tx = std::min<float>(mouse.x + 16, game->screen->getSize().x - width - 12);
-		float ty = std::max(4.f, std::min<float>(mouse.y - height / 2, game->screen->getSize().y - height - 8));
+		float tx = std::min<float>(mouse.x + 16, this->_canvas->getSize().x - width - 12);
+		float ty = std::max(4.f, std::min<float>(mouse.y - height / 2, this->_canvas->getSize().y - height - 8));
 
 		this->_drawRect({tx - 4, ty - 3}, {width + 8, height + 6}, LIGHT_GRAY, sf::Color{0, 0, 0, 220});
 		for (size_t i = 0; i < lines.size(); i++)
@@ -827,7 +829,7 @@ void DebugOverlay::_renderPerfCounters(Vector2f pos, Vector2f size)
 			};
 			array[i].color = color;
 		}
-		game->screen->draw(array);
+		this->_canvas->draw(array);
 		this->_drawText(
 			std::string(getProfilerCounterName(static_cast<ProfilerCounter>(c))) + ": " +
 			std::to_string(profiler.getFrame(profiler.size() - 1).counters[c]) + " (max " + std::to_string(maxValue) + ")",

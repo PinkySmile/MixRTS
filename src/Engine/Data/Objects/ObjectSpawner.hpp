@@ -21,7 +21,7 @@ public:
 	~ObjectSpawner() override = default;
 	GameObject *copy() const override;
 	void update() override;
-	void render(int layer) override;
+	void render(sf::RenderTarget &canvas, int layer) override;
 	[[nodiscard]] uint8_t getStateKind() const override { return 1; }
 	void saveState(StateSaveContext &ctx) const override;
 	void loadState(StateLoadContext &ctx) override;

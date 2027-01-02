@@ -126,10 +126,10 @@ void GameFixture::tick(unsigned steps)
 		this->manager->updateRender();
 
 		_game->screen->clear(Color{0x80, 0xFF, 0x40});
-		this->manager->render();
+		this->manager->render(_game->screen->getRenderTarget());
 
 		_game->gui.draw();
-		this->manager->renderUI();
+		this->manager->renderUI(_game->screen->getRenderTarget());
 		_game->screen->textSize(16);
 		_game->screen->borderColor(1);
 		_game->screen->displayElement(::testing::UnitTest::GetInstance()->current_test_info()->name(), {0, 0});

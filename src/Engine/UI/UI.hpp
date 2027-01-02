@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <sol/forward.hpp>
 #include <TGUI/Widgets/Panel.hpp>
+#include <SFML/Graphics/RenderTarget.hpp>
 #include <SFML/Graphics/Texture.hpp>
 #include <SFML/Window/Keyboard.hpp>
 
@@ -242,8 +243,8 @@ public:
 	//! Drops cached live-object pointers after a state restore.
 	void onStateRestored();
 	virtual std::optional<Event> pollEvent();
-	virtual void renderUI();
-	virtual void renderCursor();
+	virtual void renderUI(sf::RenderTarget &canvas);
+	virtual void renderCursor(sf::RenderTarget &canvas);
 	virtual void updateRender();
 
 	virtual void onCancel(Vector2i absPos);
@@ -252,7 +253,7 @@ public:
 	virtual void mouseReleased(Vector2i absPos);
 	virtual void onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bool meta);
 	virtual void update();
-	virtual void render();
+	virtual void render(sf::RenderTarget &canvas);
 
 	static void pushUserType(sol::state &state);
 
@@ -290,10 +291,10 @@ protected:
 	void _updateCursorRepair();
 	void _updateCursorSell();
 	void _handleTryPlace();
-	void _displayPlacementPreview();
+	void _displayPlacementPreview(sf::RenderTarget &canvas);
 	bool _isSelectionTooFar() const;
-	void _displaySelectBox(Vector2i pos, Vector2u size);
-	virtual void _displaySelectedObjectUI(const GameObject &object) = 0;
+	void _displaySelectBox(sf::RenderTarget &canvas, Vector2i pos, Vector2u size);
+	virtual void _displaySelectedObjectUI(sf::RenderTarget &canvas, const GameObject &object) = 0;
 
 	const Faction &_faction;
 	std::unordered_map<std::string, tgui::Texture> _cameos;

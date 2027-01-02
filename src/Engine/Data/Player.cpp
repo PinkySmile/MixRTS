@@ -621,22 +621,22 @@ void Player::checkWon()
 	this->_ui->setResult(this->_won, this->_lost);
 }
 
-void Player::render()
+void Player::render(sf::RenderTarget &canvas)
 {
 	if (this->_enabled)
-		this->_ui->render();
+		this->_ui->render(canvas);
 }
 
-void Player::renderUI()
+void Player::renderUI(sf::RenderTarget &canvas)
 {
 	if (this->_enabled)
-		this->_ui->renderUI();
+		this->_ui->renderUI(canvas);
 }
 
-void Player::renderCursor()
+void Player::renderCursor(sf::RenderTarget &canvas)
 {
 	if (this->_enabled)
-		this->_ui->renderCursor();
+		this->_ui->renderCursor(canvas);
 }
 
 void Player::setEnabled(bool enabled)
@@ -1540,8 +1540,8 @@ void Player::pushUserType(sol::state &state)
 	type["debug_unlock"] = &Player::debugUnlock;
 	type["update"] = &Player::update;
 	type["update_render"] = &Player::updateRender;
-	type["render"] = &Player::render;
-	type["render_above"] = &Player::renderUI;
+	type["render"] = [](Player &player) { player.render(game->screen->getRenderTarget()); };
+	type["render_above"] = [](Player &player) { player.renderUI(game->screen->getRenderTarget()); };
 	type["handle_ui_events"] = &Player::handleUiEvents;
 	type["color"] = sol::property(&Player::getColor);
 	type["mouse_on_ui"] = sol::property(&Player::isMouseOnUi);

@@ -593,7 +593,7 @@ TEST_F(StealthTests, DrawingStealthedObjectsInEveryStateWorks)
 		placeAt(*myRevealer, enemyFlicker->getMiddle() + Vector2f{ADJACENT, 0});
 		this->tick(80);
 		// The minimap leaves the hidden objects out
-		this->manager->renderMinimap({0, 0}, {128, 128});
+		this->manager->renderMinimap(game->screen->getRenderTarget(), {0, 0}, {128, 128});
 		placeAt(*theirRevealer, this->base + Vector2f{0, -IN_RANGE});
 		placeAt(*myRevealer, this->base + Vector2f{-IN_RANGE, 0});
 		this->tick(2);

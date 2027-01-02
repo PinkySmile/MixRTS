@@ -140,22 +140,22 @@ void CombinedUI::updateRender()
 			ui->updateRender();
 }
 
-void CombinedUI::render()
+void CombinedUI::render(sf::RenderTarget &canvas)
 {
 	if (this->_uis[this->_currentUi])
-		this->_uis[this->_currentUi]->render();
+		this->_uis[this->_currentUi]->render(canvas);
 }
 
-void CombinedUI::renderUI()
+void CombinedUI::renderUI(sf::RenderTarget &canvas)
 {
 	if (this->_uis[this->_currentUi])
-		this->_uis[this->_currentUi]->renderUI();
+		this->_uis[this->_currentUi]->renderUI(canvas);
 }
 
-void CombinedUI::renderCursor()
+void CombinedUI::renderCursor(sf::RenderTarget &canvas)
 {
 	if (this->_uis[this->_currentUi])
-		this->_uis[this->_currentUi]->renderCursor();
+		this->_uis[this->_currentUi]->renderCursor(canvas);
 	else
 		game->cursorHidden = false;
 }

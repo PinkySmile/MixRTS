@@ -138,7 +138,7 @@ void handleCrash(Stacktrace st, const std::exception &e)
 		st.print(ss, false);
 		game->logger.fatal(e.what());
 		game->logger.fatal(ss.str());
-		window = &*game->screen;
+		window = game->screen.get();
 		background = new sf::Texture(window->getSize());
 		background->update(*window);
 		sprite = new sf::Sprite{*background};

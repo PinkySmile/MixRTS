@@ -340,7 +340,7 @@ void UI::pushUserType(sol::state &state)
 		ui.UI::playEVA(sound, expireIn, priority, cooldown, args);
 	};
 	type["poll_event"] = [](UI &ui) { ui.UI::pollEvent(); };
-	type["render_above"] = [](UI &ui) { ui.UI::renderUI(); };
+	type["render_above"] = [](UI &ui) { ui.UI::renderUI(game->screen->getRenderTarget()); };
 	type["update_render"] = [](UI &ui) { ui.UI::updateRender(); };
 	type["mouse_on_ui"] = sol::property([](UI &ui) { return ui.UI::isMouseOnUi(); });
 	type["on_cancel"] = [](UI &ui, Vector2i absPos) { ui.UI::onCancel(absPos); };
@@ -350,7 +350,7 @@ void UI::pushUserType(sol::state &state)
 		ui.UI::onKeyPressed(key, ctrl, shift, alt, meta);
 	};
 	type["update"] = [](UI &ui) { ui.UI::update(); };
-	type["render"] = [](UI &ui) { ui.UI::render(); };
+	type["render"] = [](UI &ui) { ui.UI::render(game->screen->getRenderTarget()); };
 
 	type["_current_cursor"] = sol::property(&UI::_getCurrentCursor);
 	type["_queue_start_build"] = &UI::_queueStartBuild;
@@ -368,9 +368,11 @@ void UI::pushUserType(sol::state &state)
 	type["_update_cursor_repair"] = &UI::_updateCursorRepair;
 	type["_update_cursor_sell"] = &UI::_updateCursorSell;
 	type["_handle_try_place"] = &UI::_handleTryPlace;
-	type["_display_placement_preview"] = &UI::_displayPlacementPreview;
+	type["_display_placement_preview"] = [](UI &ui) { ui._displayPlacementPreview(game->screen->getRenderTarget()); };
 	type["_selection_too_far"] = sol::property(&UI::_isSelectionTooFar);
-	type["_display_select_box"] = &UI::_displaySelectBox;
+	type["_display_select_box"] = [](UI &ui, Vector2i pos, Vector2u size) {
+		ui._displaySelectBox(game->screen->getRenderTarget(), pos, size);
+	};
 	type["_select_corners"] = &UI::_selectCorners;
 	type["_placement_animation"] = &UI::_placementAnimation;
 	type["_placement_pos"] = &UI::_placementPos;
@@ -717,14 +719,14 @@ void UI::update()
 	}
 }
 
-void UI::render()
+void UI::render(sf::RenderTarget &canvas)
 {
 	if (!this->_enabled)
 		return;
 	if (this->_placementBuilding != nullptr)
-		this->_displayPlacementPreview();
+		this->_displayPlacementPreview(canvas);
 	for (auto &b : this->state->selectedObjects)
-		this->_displaySelectedObjectUI(*b);
+		this->_displaySelectedObjectUI(canvas, *b);
 }
 
 void UI::_queueStartBuild(const std::string &id, const std::string &queue)
@@ -848,18 +850,18 @@ void UI::_openEndGameDialog(const std::filesystem::path &path)
 	this->_panel->add(panel);
 }
 
-void UI::renderUI()
+void UI::renderUI(sf::RenderTarget &canvas)
 {
 	if (this->ownerState->hasRadar)
-		this->manager->renderMinimap(this->_minimapPos, this->_minimapSize);
+		this->manager->renderMinimap(canvas, this->_minimapPos, this->_minimapSize);
 }
 
-void UI::renderCursor()
+void UI::renderCursor(sf::RenderTarget &canvas)
 {
 	std::optional<CursorAnimation> cursor = this->_getCurrentCursor();
 
 	if (cursor) {
-		cursor->render();
+		cursor->render(canvas);
 		game->cursorHidden = true;
 	} else
 		game->cursorHidden = false;
@@ -1111,7 +1113,7 @@ bool UI::_isSelectionTooFar() const
 	return true;
 }
 
-void UI::_displayPlacementPreview()
+void UI::_displayPlacementPreview(sf::RenderTarget &canvas)
 {
 	auto &placement = this->_faction.getPlacementCursors();
 
@@ -1155,7 +1157,7 @@ void UI::_displayPlacementPreview()
 					sprite = &placement[1][this->_placementAnimation[1]];
 			}
 			sprite->setPosition(this->map->topLeftCoordToAbs(full));
-			game->screen->draw(*sprite);
+			canvas.draw(*sprite);
 		}
 	}
 }
@@ -1546,27 +1548,27 @@ const tgui::Texture *UI::getCameoFor(const std::string &name)
 	return nullptr;
 }
 
-void UI::_displaySelectBox(Vector2i top, Vector2u size)
+void UI::_displaySelectBox(sf::RenderTarget &canvas, Vector2i top, Vector2u size)
 {
 	sf::Sprite sprite{this->_selectCorners[0]};
 	sf::RectangleShape rect;
 
 	top.y += 4;
 	sprite.setPosition(Vector2f(top.x, top.y));
-	game->screen->draw(sprite);
+	canvas.draw(sprite);
 
 	sprite.setTexture(this->_selectCorners[1], true);
 	sprite.setPosition(Vector2f(top.x - this->_selectCorners[1].getSize().x + size.x, top.y));
-	game->screen->draw(sprite);
+	canvas.draw(sprite);
 
 	sprite.setTexture(this->_selectCorners[2], true);
 	sprite.setPosition(Vector2f(top.x, top.y - this->_selectCorners[2].getSize().y + size.y));
-	game->screen->draw(sprite);
+	canvas.draw(sprite);
 
 	sprite.setTexture(this->_selectCorners[3], true);
 	sprite.setPosition(Vector2f(
 		top.x - this->_selectCorners[3].getSize().x + size.x,
 		top.y - this->_selectCorners[3].getSize().y + size.y
 	));
-	game->screen->draw(sprite);
+	canvas.draw(sprite);
 }

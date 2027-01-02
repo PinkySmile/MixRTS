@@ -29,7 +29,7 @@ InGame::InGame(GameStartParams &params, std::function<void (const std::string &)
 }
 
 InGame::InGame(GameStartParams params, std::function<void (const std::string &)> &cb, const GameManager::UIFactory &factory, bool saveReplays, bool spawnStartingObjects) :
-	_gui{*game->screen},
+	_gui{game->screen->getRenderTarget()},
 	_startParams(params),
 	_saveReplays(saveReplays)
 {
@@ -255,10 +255,10 @@ void InGame::render() const
 	this->_gui.setAbsoluteView(viewGui);
 	this->_gui.setRelativeViewport(viewportT);
 	game->game->updateRender();
-	game->game->render();
+	game->game->render(game->screen->getRenderTarget());
 	this->_gui.draw();
 	game->screen->setView(viewUi);
-	game->game->renderUI();
+	game->game->renderUI(game->screen->getRenderTarget());
 	game->screen->setView(old);
 }
 
@@ -285,7 +285,7 @@ void InGame::renderAbove() const
 		game->screen->displayElement(sf::String(details), {0, size.y - 35.f}, size.x, Screen::ALIGN_LEFT);
 		game->screen->setView(old);
 	}
-	game->game->renderCursor();
+	game->game->renderCursor(game->screen->getRenderTarget());
 }
 
 void InGame::_publishCrashAnchor()

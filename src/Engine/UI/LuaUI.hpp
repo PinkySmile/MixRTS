@@ -17,7 +17,7 @@ public:
 
 	void playEVA(EVASound sound, unsigned expireIn, unsigned priority, unsigned cooldown, const std::string &args) override;
 	std::optional<Event> pollEvent() override;
-	void renderUI() override;
+	void renderUI(sf::RenderTarget &canvas) override;
 	void updateRender() override;
 
 	void onCancel(Vector2i absPos) override;
@@ -25,10 +25,10 @@ public:
 	void mouseMoved(Vector2i absPos) override;
 	void onKeyPressed(sf::Keyboard::Key key, bool ctrl, bool shift, bool alt, bool meta) override;
 	void update() override;
-	void render() override;
+	void render(sf::RenderTarget &canvas) override;
 
 protected:
-	void _displaySelectedObjectUI(const GameObject &object) override;
+	void _displaySelectedObjectUI(sf::RenderTarget &canvas, const GameObject &object) override;
 
 	sol::table _table;
 	sol::environment _env;

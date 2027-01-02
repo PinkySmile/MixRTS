@@ -482,7 +482,7 @@ void GameManager::updateRender()
 		this->_debugPanel->refresh();
 }
 
-void GameManager::_renderPathFindingGrid(PathFindingGrid &grid, Vector2u scale, bool drawGrid)
+void GameManager::_renderPathFindingGrid(sf::RenderTarget &canvas, PathFindingGrid &grid, Vector2u scale, bool drawGrid)
 {
 	if (grid.textureOutOfSync) {
 		assert_exp(grid.gridImageTexture.loadFromImage(grid.gridImage));
@@ -492,16 +492,16 @@ void GameManager::_renderPathFindingGrid(PathFindingGrid &grid, Vector2u scale, 
 	sf::Sprite sprite{grid.gridImageTexture};
 
 	sprite.setScale(scale);
-	game->screen->draw(sprite);
+	canvas.draw(sprite);
 	for (auto &p : this->_players)
 		if (p.isEnabled())
 			for (auto &o : p.uiState.selectedObjects)
-				o->renderPathFindingPath();
+				o->renderPathFindingPath(canvas);
 
 	if (!drawGrid)
 		return;
 
-	sf::View view = game->screen->getView();
+	sf::View view = canvas.getView();
 	Vector2f size = view.getSize();
 	Vector2f pos = Vector2f(view.getCenter()) - size / 2;
 	Vector2f end = pos + size;
@@ -523,7 +523,7 @@ void GameManager::_renderPathFindingGrid(PathFindingGrid &grid, Vector2u scale, 
 		x = pos.x / scale.x;
 		while (pos.x < end.x && x < grid.gridSize.x) {
 			shape.setPosition(pos + Vector2f{1, 1});
-			game->screen->draw(shape);
+			canvas.draw(shape);
 			pos.x += scale.x;
 			x++;
 		}
@@ -532,7 +532,7 @@ void GameManager::_renderPathFindingGrid(PathFindingGrid &grid, Vector2u scale, 
 	}
 }
 
-static void displayTile(uint32_t tile, sf::RectangleShape &shape)
+static void displayTile(sf::RenderTarget &canvas, uint32_t tile, sf::RectangleShape &shape)
 {
 	Color color;
 
@@ -583,14 +583,14 @@ static void displayTile(uint32_t tile, sf::RectangleShape &shape)
 		array[4] = array[5];
 		array[4].position.x -= 2;
 
-		game->screen->draw(array);
+		canvas.draw(array);
 	}
-	game->screen->draw(shape);
+	canvas.draw(shape);
 }
 
-static void displayGrid(const MapState &state)
+static void displayGrid(sf::RenderTarget &canvas, const MapState &state)
 {
-	sf::View view = game->screen->getView();
+	sf::View view = canvas.getView();
 	Vector2f size = view.getSize();
 	Vector2f pos = Vector2f(view.getCenter()) - size / 2;
 	Vector2f end = pos + size;
@@ -612,7 +612,7 @@ static void displayGrid(const MapState &state)
 		x = pos.x / state.tileSize.x;
 		while (pos.x < end.x && x < state.gridSize.x) {
 			shape.setPosition(pos + Vector2f{1, 1});
-			displayTile(state.grid[x + y * state.gridSize.x], shape);
+			displayTile(canvas, state.grid[x + y * state.gridSize.x], shape);
 			pos.x += state.tileSize.x;
 			x++;
 		}
@@ -666,28 +666,28 @@ int64_t GameManager::_getCursorRenderKey() const
 	return std::floor(this->_getWorldMouse().y);
 }
 
-void GameManager::render()
+void GameManager::render(sf::RenderTarget &canvas)
 {
 	PROFILE_SCOPE("render");
 
 	static const char *const layerNames[] = {"layer -2", "layer -1", "layer 0", "layer 1", "layer 2"};
 	auto &opts = this->debugOptions;
-	auto renderLayer = [this, &opts](int layer) {
+	auto renderLayer = [this, &opts, &canvas](int layer) {
 		if (!opts.isLayerVisible(layer))
 			return;
 		PROFILE_SCOPE(layerNames[layer + 2]);
 		if (opts.showObjects)
-			this->_forEachRenderObject([layer](GameObject *b) {
-				b->render(layer);
+			this->_forEachRenderObject([&canvas, layer](GameObject *b) {
+				b->render(canvas, layer);
 			});
 		if (opts.showEffects)
 			for (auto &e : this->_effects[layer + 2])
-				e.render();
+				e.render(canvas);
 		if (opts.showProjectiles)
 			for (auto &p : this->_liveProjectiles)
-				p.render(layer);
+				p.render(canvas, layer);
 	};
-	sf::View old = game->screen->getView();
+	sf::View old = canvas.getView();
 	sf::Sprite sprite{this->_map.renderCache.getTexture()};
 	bool dPFGrid = false;
 	sf::RectangleShape shape;
@@ -710,10 +710,10 @@ void GameManager::render()
 	}};
 
 	world.setViewport(old.getViewport());
-	game->screen->setView(world);
+	canvas.setView(world);
 	if (opts.showTerrain) {
 		PROFILE_SCOPE("terrain");
-		game->screen->draw(sprite);
+		canvas.draw(sprite);
 	}
 	for (int layer = -2; layer <= 0; layer++)
 		renderLayer(layer);
@@ -723,21 +723,21 @@ void GameManager::render()
 	if (gridView != 255 && gridView >= this->getGridViewCount())
 		gridView = opts.gridView = 255;
 	if (gridView == 0) {
-		this->_renderPathFindingGrid(this->_map.pathFindingGrid);
+		this->_renderPathFindingGrid(canvas, this->_map.pathFindingGrid);
 		dPFGrid = true;
 	} else if (gridView == 1)
-		displayGrid(this->_map.grid);
+		displayGrid(canvas, this->_map.grid);
 	else if (gridView == 2) {
-		this->_renderPathFindingGrid(this->_map.grid.pathFindingGrid, this->_map.grid.tileSize, true);
+		this->_renderPathFindingGrid(canvas, this->_map.grid.pathFindingGrid, this->_map.grid.tileSize, true);
 		dPFGrid = true;
 	} else if (gridView != 255) {
 		if ((gridView - 3) % 2 == 1) {
 			auto &map = this->_mapStates[(gridView - 3) / 2];
 
-			this->_renderPathFindingGrid(map.pathFindingGrid, map.tileSize, true);
+			this->_renderPathFindingGrid(canvas, map.pathFindingGrid, map.tileSize, true);
 			dPFGrid = true;
 		} else
-			displayGrid(this->_mapStates[(gridView - 3) / 2]);
+			displayGrid(canvas, this->_mapStates[(gridView - 3) / 2]);
 	}
 	for (int layer = 1; layer <= 2; layer++)
 		renderLayer(layer);
@@ -749,51 +749,51 @@ void GameManager::render()
 				shape.setOutlineColor(sf::Color::Black);
 				shape.setPosition(b->getPosition());
 				shape.setSize(b->getSize());
-				game->screen->draw(shape);
+				canvas.draw(shape);
 				shape.setFillColor(sf::Color::Black);
 				shape.setOutlineColor(sf::Color::White);
 				shape.setPosition(b->getMiddle());
 				shape.setSize({3, 3});
-				game->screen->draw(shape);
+				canvas.draw(shape);
 			}
 	}
 	if (opts.showPlayerOverlays) {
 		PROFILE_SCOPE("playerOverlays");
 		for (auto &player : this->_players)
-			player.render();
+			player.render(canvas);
 	}
 	{
 		PROFILE_SCOPE("debugWorld");
-		this->_debugOverlay->renderWorld();
+		this->_debugOverlay->renderWorld(canvas);
 	}
-	game->screen->setView(old);
+	canvas.setView(old);
 }
 
-void GameManager::renderUI()
+void GameManager::renderUI(sf::RenderTarget &canvas)
 {
 	PROFILE_SCOPE("renderAbove");
 	if (this->debugOptions.showPlayerOverlays)
 		for (auto &player : this->_players)
-			player.renderUI();
+			player.renderUI(canvas);
 	if (this->debugOptions.gridView != 255) {
-		sf::View old = game->screen->getView();
+		sf::View old = canvas.getView();
 		sf::View v = this->makeScreenView();
 
 		this->_text.setString(this->getGridViewLabel(this->debugOptions.gridView));
-		game->screen->setView(v);
-		game->screen->draw(this->_text);
-		game->screen->setView(old);
+		canvas.setView(v);
+		canvas.draw(this->_text);
+		canvas.setView(old);
 	}
 	PROFILE_SCOPE("debugScreen");
-	this->_debugOverlay->renderScreen();
+	this->_debugOverlay->renderScreen(canvas);
 }
 
-void GameManager::renderCursor()
+void GameManager::renderCursor(sf::RenderTarget &canvas)
 {
 	PROFILE_SCOPE("renderCursor");
 	if (this->debugOptions.showPlayerOverlays)
 		for (auto &player : this->_players)
-			player.renderCursor();
+			player.renderCursor(canvas);
 }
 
 size_t GameManager::getGridViewCount() const
@@ -910,7 +910,7 @@ void GameManager::setPaused(bool paused)
 	this->_paused = paused;
 }
 
-void GameManager::renderMinimap(Vector2f pos, Vector2u size)
+void GameManager::renderMinimap(sf::RenderTarget &canvas, Vector2f pos, Vector2u size)
 {
 	Vector2f rsize;
 	Vector2f rpos;
@@ -987,7 +987,7 @@ void GameManager::renderMinimap(Vector2f pos, Vector2u size)
 		rsize.x / texture.getSize().x,
 		rsize.y / texture.getSize().y
 	});
-	game->screen->draw(sprite);
+	canvas.draw(sprite);
 }
 
 std::vector<Player> &GameManager::getPlayers()
@@ -2149,7 +2149,7 @@ void GameManager::_recordWarheadTarget(const Weapon *weapon, const GameObject &o
 	this->_currentHit->targets.push_back({obj.index, hitPoint, dist, multiplier, damage});
 }
 
-void GameManager::weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f position, size_t owner)
+void GameManager::weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f position, size_t owner, const GameObject *ignore)
 {
 	PROFILE_SCOPE("weaponUsedAt");
 
@@ -2225,7 +2225,7 @@ void GameManager::weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f p
 #endif
 	// OPTIMIZE: Split the map into quadrants
 	for (auto &b : this->_liveObjects) {
-		if (b->isDisposable() || b->isDead())
+		if (b->isDisposable() || b->isDead() || ignore == &*b)
 			continue;
 
 		double d = b->getHitboxCenter(position).distance2(position);
@@ -2453,10 +2453,12 @@ void GameManager::pushUserType(sol::state &state)
 	type["add_player"] = &GameManager::addPlayer;
 	type["update"] = &GameManager::update;
 	type["update_render"] = &GameManager::updateRender;
-	type["render"] = &GameManager::render;
-	type["render_above"] = &GameManager::renderUI;
+	type["render"] = [](GameManager &manager) { manager.render(game->screen->getRenderTarget()); };
+	type["render_above"] = [](GameManager &manager) { manager.renderUI(game->screen->getRenderTarget()); };
 	type["paused"] = sol::property(&GameManager::setPaused);
-	type["render_minimap"] = &GameManager::renderMinimap;
+	type["render_minimap"] = [](GameManager &manager, Vector2f pos, Vector2u size) {
+		manager.renderMinimap(game->screen->getRenderTarget(), pos, size);
+	};
 	type["get_object_by_id"] = &GameManager::getObjectById;
 	type["find_pickup"] = &GameManager::findPickup;
 	type["spawn_object"] = &GameManager::spawnObject;

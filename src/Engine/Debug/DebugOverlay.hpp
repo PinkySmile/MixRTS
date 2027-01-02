@@ -21,12 +21,13 @@ public:
 	explicit DebugOverlay(GameManager &manager);
 
 	//! Draws the overlays living in the game world. The screen view must be the world view.
-	void renderWorld();
+	void renderWorld(sf::RenderTarget &canvas);
 	//! Draws the overlays living on the screen. The screen view is changed and restored by this function.
-	void renderScreen();
+	void renderScreen(sf::RenderTarget &canvas);
 
 private:
 	GameManager &_manager;
+	sf::RenderTarget *_canvas = nullptr;
 	sf::Text _text;
 	std::unordered_set<const GameObject *> _alive;
 	bool _aliveValid = false;

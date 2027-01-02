@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <vector>
+#include <SFML/Graphics/RenderTarget.hpp>
 #include "Data/Replay.hpp"
 #include "Data/Faction.hpp"
 #include "Data/Map.hpp"
@@ -28,9 +29,9 @@ public:
 
 	virtual void update();
 	void updateRender();
-	void render();
-	void renderUI();
-	void renderCursor();
+	void render(sf::RenderTarget &canvas);
+	void renderUI(sf::RenderTarget &canvas);
+	void renderCursor(sf::RenderTarget &canvas);
 	void setEnabled(bool enabled);
 	//! Switches the displayed interface and records a UIChanged action.
 	virtual void setEnabled(size_t index);

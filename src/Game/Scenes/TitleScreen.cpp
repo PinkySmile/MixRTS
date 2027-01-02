@@ -988,7 +988,7 @@ void TitleScreen::_updateImage()
 	auto &anim = this->_animShowing->first.getPreview()[this->_anim];
 	Vector2f offset = anim.getOffset() - this->_animShowing->first.getPreviewSize() / 2;
 	tgui::Texture t;
-	sf::Image img = anim.getSprite().getTexture().copyToImage();
+	sf::Image img = anim.getSprite(game->screen->getRenderTarget(), {0, 0}).sprite.getTexture().copyToImage();
 
 	t.loadFromPixelData(img.getSize(), img.getPixelsPtr());
 	this->_animShowing->second->setPosition({

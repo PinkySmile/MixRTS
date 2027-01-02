@@ -4,6 +4,8 @@
 
 #include "nlohmann/json.hpp"
 #include <sol/sol.hpp>
+#include <SFML/Graphics/RenderTexture.hpp>
+#include <SFML/Graphics/RenderWindow.hpp>
 #include "Animation.hpp"
 #include "../Resources/Assert.hpp"
 #include "../Resources/Game.hpp"
@@ -26,6 +28,7 @@ Animation::Animation(const Mod &base, const nlohmann::json &json)
 	assert_exp(!json.contains("blending") || json["blending"].is_string());
 	assert_exp(!json.contains("coloring") || json["coloring"].is_object());
 	assert_exp(!json.contains("mirror") || json["mirror"].is_object());
+	assert_exp(!json.contains("shader") || json["shader"].is_object());
 
 	std::string relPath = RESOURCE(base.getName(), json["sprite"]);
 
@@ -66,6 +69,8 @@ Animation::Animation(const Mod &base, const nlohmann::json &json)
 		this->_mirror.x = json["mirror"]["x"];
 		this->_mirror.y = json["mirror"]["y"];
 	}
+	if (json.contains("shader"))
+		this->_loadShader(base, json["shader"]);
 	if (this->_pal == PAL_NONE) {
 		this->_sprite.load(*this->_file);
 		this->_requiresPaletteReload = false;
@@ -79,7 +84,7 @@ Animation::Animation(const Mod &base, const nlohmann::json &json)
 	this->_bounds.size.y = json["bounds"]["h"];
 }
 
-Sprite &Animation::getSprite()
+AnimationSprite Animation::getSprite(sf::RenderTarget &canvas, Vector2f position)
 {
 	if (this->_requiresPaletteReload)
 		this->_reloadPalette();
@@ -105,7 +110,9 @@ Sprite &Animation::getSprite()
 		scale.y = 1;
 	this->_sprite.setScale(scale);
 	this->_sprite.setPosition(pos);
-	return this->_sprite;
+	if (this->_shader)
+		this->_applyShaderUniforms(canvas, position);
+	return {this->_sprite, this->_shader.get()};
 }
 
 void Animation::setColor(const HSLColor &color)
@@ -152,7 +159,9 @@ void Animation::pushUserType(sol::state &state)
 
 	sol::usertype<Animation> type = state.new_usertype<Animation>("Animation");
 
-	type["sprite"] = sol::property(&Animation::getSprite);
+	type["sprite"] = sol::property([](Animation &anim) -> Sprite & {
+		return anim.getSprite(game->screen->getRenderTarget(), {0, 0}).sprite;
+	});
 	type["color"] = sol::property(&Animation::getColor, &Animation::setColor);
 	type["blending"] = sol::property(&Animation::getBlending);
 	type["offset"] = sol::property(&Animation::getOffset);
@@ -202,4 +211,103 @@ unsigned Animation::preload(HSLColor color) const
 		return game->textureMgr.load(*this->_file, palette, nullptr, false, false);
 	}
 	assert_not_reached();
+}
+
+void Animation::_loadShader(const Mod &base, const nlohmann::json &json)
+{
+	assert_exp(json.contains("file") && json["file"].is_string());
+	assert_exp(json.contains("uniforms") && json["uniforms"].is_object());
+	assert_msg(sf::Shader::isAvailable(), "Shaders are not available on this system");
+	std::string relPath = RESOURCE(base.getName(), json["file"]);
+
+	std::filesystem::path shaderPath = game->modManager.getPath(relPath).second;
+	assert_msg(std::filesystem::exists(shaderPath), shaderPath.string());
+
+	this->_shader = std::make_shared<sf::Shader>();
+	assert_msg(
+		this->_shader->loadFromFile(shaderPath, sf::Shader::Type::Fragment),
+		"Failed to load fragment shader " + shaderPath.string()
+	);
+
+	for (auto &[name, value] : json["uniforms"].items()) {
+		ShaderUniform uniform;
+
+		uniform.name = name;
+		if (value.is_number()) {
+			uniform.source = UNIFORM_NUMBER;
+			uniform.number = value.get<float>();
+		} else {
+			assert_exp(value.is_string());
+
+			std::string source = value.get<std::string>();
+
+			if (source == "screen.texture")
+				uniform.source = UNIFORM_SCREEN_TEXTURE;
+			else if (source == "screen.size")
+				uniform.source = UNIFORM_SCREEN_SIZE;
+			else if (source == "this.position")
+				uniform.source = UNIFORM_THIS_POSITION;
+			else if (source == "this.offset_position")
+				uniform.source = UNIFORM_THIS_OFFSET_POSITION;
+			else
+				assert_not_reached_msg("Invalid shader uniform value \"" + source + "\"");
+		}
+		this->_uniforms.push_back(std::move(uniform));
+	}
+}
+
+void Animation::_applyShaderUniforms(sf::RenderTarget &canvas, Vector2f position)
+{
+	for (const auto &uniform : this->_uniforms) {
+		switch (uniform.source) {
+		case UNIFORM_SCREEN_TEXTURE:
+			this->_shader->setUniform(uniform.name, this->_canvasTexture(canvas));
+			break;
+		case UNIFORM_SCREEN_SIZE: {
+			auto size = canvas.getSize();
+
+			this->_shader->setUniform(uniform.name, sf::Glsl::Vec2{
+				static_cast<float>(size.x),
+				static_cast<float>(size.y)
+			});
+			break;
+		}
+		case UNIFORM_THIS_POSITION: {
+			// Shaders sample the canvas in pixels, so convert the object/effect position through the current view.
+			auto pixel = canvas.mapCoordsToPixel(position);
+
+			this->_shader->setUniform(uniform.name, sf::Glsl::Vec2{
+				static_cast<float>(pixel.x),
+				static_cast<float>(pixel.y)
+			});
+			break;
+		}
+		case UNIFORM_THIS_OFFSET_POSITION: {
+			auto offset = this->_sprite.getPosition();
+
+			this->_shader->setUniform(uniform.name, sf::Glsl::Vec2{offset.x, offset.y});
+			break;
+		}
+		case UNIFORM_NUMBER:
+			this->_shader->setUniform(uniform.name, uniform.number);
+			break;
+		}
+	}
+}
+
+const sf::Texture &Animation::_canvasTexture(sf::RenderTarget &canvas)
+{
+	static sf::Texture texture;
+	auto size = canvas.getSize();
+
+	if (texture.getSize() != size)
+		assert_msg(texture.resize(size), "Could not create the canvas texture");
+	if (auto *window = dynamic_cast<sf::RenderWindow *>(&canvas))
+		texture.update(*window);
+	else if (auto *renderTexture = dynamic_cast<sf::RenderTexture *>(&canvas)) {
+		renderTexture->display();
+		texture.update(renderTexture->getTexture());
+	} else
+		assert_not_reached_msg("Canvas has no texture");
+	return texture;
 }

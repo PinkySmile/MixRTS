@@ -86,11 +86,13 @@ bool Effect::isFinished() const
 	return this->_finished;
 }
 
-void Effect::render()
+void Effect::render(sf::RenderTarget &canvas)
 {
 	Animation &anim = this->_anim[this->_index];
-	Sprite &sprite = anim.getSprite();
+	auto [sprite, shader] = anim.getSprite(canvas, this->_position);
+	sf::RenderStates states;
 
+	states.shader = shader;
 	sprite.setColor(sf::Color{0xFF, 0xFF, 0xFF, static_cast<std::uint8_t>(0xFF * this->_opacity)});
 	sprite.setPosition({
 		sprite.getPosition().x + this->_position.x,
@@ -101,18 +103,19 @@ void Effect::render()
 	using Equation = sf::BlendMode::Equation;
 	switch (anim.getBlending()) {
 	case Animation::BLEND_ADD:
-		game->screen->draw(sprite, sf::BlendAdd);
+		states.blendMode = sf::BlendAdd;
 		break;
 	case Animation::BLEND_SUB:
-		game->screen->draw(sprite, sf::BlendMode{
+		states.blendMode = sf::BlendMode{
 			Factor::SrcAlpha, Factor::One, Equation::ReverseSubtract,
 			Factor::One, Factor::One, Equation::ReverseSubtract
-		});
+		};
 		break;
 	case Animation::BLEND_ALPHA:
-		game->screen->draw(sprite, sf::BlendAlpha);
+		states.blendMode = sf::BlendAlpha;
 		break;
 	}
+	canvas.draw(sprite, states);
 }
 
 void Effect::setPosition(Vector2f pos)
@@ -192,7 +195,7 @@ void Effect::pushUserType(sol::state &state)
 	sol::usertype<Effect> type = state.new_usertype<Effect>("Effect");
 
 	type["update"] = sol::property(&Effect::update);
-	type["render"] = sol::property(&Effect::render);
+	type["render"] = sol::property([](Effect &effect) { effect.render(game->screen->getRenderTarget()); });
 	type["play_sound"] = sol::property(&Effect::playSound);
 	type["position"] = sol::property(&Effect::getPosition, &Effect::setPosition);
 	type["color"] = sol::property(&Effect::setColor);

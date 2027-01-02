@@ -13,6 +13,7 @@
 #include <bitset>
 #include <optional>
 #include <SFML/Graphics/Rect.hpp>
+#include <SFML/Graphics/RenderTarget.hpp>
 #include <SFML/Graphics/View.hpp>
 #include <SFML/Window/Event.hpp>
 #include <SFML/Window/Keyboard.hpp>
@@ -97,11 +98,11 @@ public:
 	void addPlayer(size_t factionIndex, const HSLColor &color, Vector2i startingArea, unsigned team, bool spawnStartingObjects = true);
 	void update();
 	void updateRender();
-	void render();
-	void renderUI();
-	void renderCursor();
+	void render(sf::RenderTarget &canvas);
+	void renderUI(sf::RenderTarget &canvas);
+	void renderCursor(sf::RenderTarget &canvas);
 	void setPaused(bool paused = true);
-	void renderMinimap(Vector2f pos, Vector2u size);
+	void renderMinimap(sf::RenderTarget &canvas, Vector2f pos, Vector2u size);
 	std::vector<Player> &getPlayers();
 	const std::vector<Player> &getPlayers() const;
 	std::vector<Faction> &getFactions();
@@ -196,7 +197,7 @@ public:
 	std::pair<std::string, unsigned> convertResource(const std::string &source, const std::vector<std::string> &expected, unsigned value);
 	Effect &spawnEffect(const Effect &effect, Vector2f pos, const Player *owner);
 	Projectile &spawnProjectile(const GameObject *parent, const Weapon *weapon, Vector2f pos, const GameObject *target, Vector2f targetPos);
-	void weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f position, size_t owner);
+	void weaponUsedAt(unsigned damage, const Weapon *weapon, Vector2f position, size_t owner, const GameObject *ignore = nullptr);
 	void weaponUsedOn(unsigned damage, const Weapon *weapon, double dist, size_t owner, GameObject &obj);
 	void shakeScreen(const ShakeParams &params);
 	void preloadAllSprites();
@@ -311,7 +312,7 @@ private:
 	void _checkScroll();
 	//! Computes which stealthed objects are currently revealed by the enemy objects around them.
 	void _updateStealthDetection();
-	void _renderPathFindingGrid(PathFindingGrid &grid, Vector2u scale = {1, 1}, bool drawGrid = false);
+	void _renderPathFindingGrid(sf::RenderTarget &canvas, PathFindingGrid &grid, Vector2u scale = {1, 1}, bool drawGrid = false);
 	void _initObject(MapState &map, Player &owner, GameObject &obj);
 	void _onObjectSpawned(Vector2i pos, GameObject &obj, GameObject *spawner);
 	void _modUnitInArea(const MapState::Quad &quad, LoadedMap &state, Vector2u tileSize, size_t player, char mod);

@@ -60,7 +60,7 @@ void ObjectSpawner::update()
 	}
 }
 
-void ObjectSpawner::render(int)
+void ObjectSpawner::render(sf::RenderTarget &, int)
 {
 }
 

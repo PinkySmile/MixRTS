@@ -65,10 +65,10 @@ std::optional<UI::Event> LuaUI::pollEvent()
 	return event;
 }
 
-void LuaUI::renderUI()
+void LuaUI::renderUI(sf::RenderTarget &canvas)
 {
 	if (!callLuaFunc(this->_table["render_above"]))
-		UI::renderUI();
+		UI::renderUI(canvas);
 }
 
 void LuaUI::updateRender()
@@ -107,13 +107,13 @@ void LuaUI::update()
 		UI::update();
 }
 
-void LuaUI::render()
+void LuaUI::render(sf::RenderTarget &canvas)
 {
 	if (!callLuaFunc(this->_table["render"]))
-		UI::render();
+		UI::render(canvas);
 }
 
-void LuaUI::_displaySelectedObjectUI(const GameObject &object)
+void LuaUI::_displaySelectedObjectUI(sf::RenderTarget &, const GameObject &object)
 {
 	assert_exp(callLuaFunc(this->_table["_display_selected_object_ui"], std::ref(object)));
 }

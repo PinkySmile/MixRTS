@@ -27,9 +27,9 @@ void CursorAnimation::update()
 	}
 }
 
-void CursorAnimation::render() const
+void CursorAnimation::render(sf::RenderTarget &canvas) const
 {
-	sf::View old = game->screen->getView();
+	sf::View old = canvas.getView();
 	sf::View v;
 
 	if (game->game)
@@ -38,8 +38,8 @@ void CursorAnimation::render() const
 		v = sf::View{sf::FloatRect{
 			{0, 0},
 			{
-				static_cast<float>(game->screen->getSize().x),
-				static_cast<float>(game->screen->getSize().y)
+				static_cast<float>(canvas.getSize().x),
+				static_cast<float>(canvas.getSize().y)
 			}
 		}};
 
@@ -52,9 +52,9 @@ void CursorAnimation::render() const
 	pos.y -= offset.y;
 	cursor.setPosition(sf::Vector2f(pos));
 
-	game->screen->setView(v);
-	game->screen->draw(cursor);
-	game->screen->setView(old);
+	canvas.setView(v);
+	canvas.draw(cursor);
+	canvas.setView(old);
 }
 
 void CursorAnimation::pushUserType(sol::state &state)
@@ -62,5 +62,5 @@ void CursorAnimation::pushUserType(sol::state &state)
 	sol::usertype<CursorAnimation> type = state.new_usertype<CursorAnimation>("CursorAnimation");
 
 	type["update"] = &CursorAnimation::update;
-	type["render"] = &CursorAnimation::render;
+	type["render"] = [](const CursorAnimation &cursor) { cursor.render(game->screen->getRenderTarget()); };
 }

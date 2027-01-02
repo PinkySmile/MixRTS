@@ -189,9 +189,9 @@ public:
 	void clean();
 	void checkWon();
 	void updateRender();
-	void render();
-	void renderUI();
-	void renderCursor();
+	void render(sf::RenderTarget &canvas);
+	void renderUI(sf::RenderTarget &canvas);
+	void renderCursor(sf::RenderTarget &canvas);
 	void handleUiEvents();
 	void setEnabled(bool enabled);
 	HSLColor getColor() const;

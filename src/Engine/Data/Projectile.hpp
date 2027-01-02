@@ -9,6 +9,7 @@
 #include <deque>
 #include <vector>
 #include <sol/forward.hpp>
+#include <SFML/Graphics/RenderTarget.hpp>
 #include "forward.hpp"
 #include "Vector.hpp"
 
@@ -52,8 +53,8 @@ private:
 	bool _disposable = false;
 	std::deque<TrailPoint> _history;
 
-	void _displayAnim(Animation &anim, Vector2f offset = {}) const;
-	void _hit();
+	void _displayAnim(sf::RenderTarget &canvas, Animation &anim, Vector2f offset = {}) const;
+	void _hit(bool hitMe);
 
 public:
 	GameManager *manager = nullptr;
@@ -65,7 +66,7 @@ public:
 	void clean();
 	void saveState(StateSaveContext &ctx) const;
 	void loadState(StateLoadContext &ctx);
-	void render(int layer);
+	void render(sf::RenderTarget &canvas, int layer);
 	[[nodiscard]] bool isDisposable() const;
 
 	// Accessors used by the debug tools

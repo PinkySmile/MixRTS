@@ -176,10 +176,10 @@ void Projectile::loadState(StateLoadContext &ctx)
 		anim.loadState(in);
 }
 
-void Projectile::_hit()
+void Projectile::_hit(bool hitMe)
 {
 	this->manager->hitSource = this;
-	this->manager->weaponUsedAt(this->_damage, this->_weapon, this->_position, this->_ownerIndex);
+	this->manager->weaponUsedAt(this->_damage, this->_weapon, this->_position, this->_ownerIndex, hitMe ? nullptr : this->_parent);
 	this->manager->hitSource = nullptr;
 }
 
@@ -223,7 +223,7 @@ void Projectile::update()
 				this->_disposable = false;
 				if (hitEffect)
 					this->manager->spawnEffect(*hitEffect, this->_position, this->_owner);
-				this->_hit();
+				this->_hit(true);
 				this->_disposable = true;
 			} else {
 				this->_velocity *= -0.5;
@@ -245,12 +245,12 @@ void Projectile::update()
 		this->_disposable = false;
 		if (hitEffect)
 			this->manager->spawnEffect(*hitEffect, this->_position, this->_owner);
-		this->_hit();
+		this->_hit(true);
 		this->_disposable = true;
 		return;
 	}
 	if (this->_hitTravel)
-		this->_hit();
+		this->_hit(false);
 
 	float angle = this->_position.angle(this->_targetPos);
 	auto &anim = this->_anims[angleToDirection(angle, this->_anims.size())];
@@ -259,21 +259,23 @@ void Projectile::update()
 		anim.update();
 }
 
-void Projectile::_displayAnim(Animation &anim, Vector2f offset) const
+void Projectile::_displayAnim(sf::RenderTarget &canvas, Animation &anim, Vector2f offset) const
 {
-	Sprite &sprite = anim.getSprite();
+	auto [sprite, shader] = anim.getSprite(canvas, this->_position);
 	auto pos = sprite.getPosition();
+	sf::RenderStates states;
 
-	if (this->_shadow || this->_height) {
+	states.shader = shader;
+	if (this->_shadow || this->_height != 0) {
 		sprite.setPosition({
 			pos.x + this->_position.x + offset.x,
 			pos.y + this->_position.y + offset.y
 		});
 		sprite.setColor(sf::Color{0, 0, 0, 0x80});
-		game->screen->draw(sprite);
+		canvas.draw(sprite);
 	}
 	sprite.setColor(sf::Color::White);
-	if (this->_height) {
+	if (this->_height != 0) {
 		sprite.setPosition({
 			pos.x + this->_position.x + offset.x,
 			pos.y + this->_position.y + offset.y - this->_height
@@ -294,27 +296,28 @@ void Projectile::_displayAnim(Animation &anim, Vector2f offset) const
 	using Equation = sf::BlendMode::Equation;
 	switch (anim.getBlending()) {
 	case Animation::BLEND_ADD:
-		game->screen->draw(sprite, sf::BlendAdd);
+		states.blendMode = sf::BlendAdd;
 		break;
 	case Animation::BLEND_SUB:
-		game->screen->draw(sprite, sf::BlendMode{
+		states.blendMode = sf::BlendMode{
 			Factor::SrcAlpha, Factor::One, Equation::ReverseSubtract,
 			Factor::One, Factor::One, Equation::ReverseSubtract
-		});
+		};
 		break;
 	case Animation::BLEND_ALPHA:
-		game->screen->draw(sprite, sf::BlendAlpha);
+		states.blendMode = sf::BlendAlpha;
 		break;
 	}
+	canvas.draw(sprite, states);
 }
 
-void Projectile::render(int layer)
+void Projectile::render(sf::RenderTarget &canvas, int layer)
 {
 	float angle = this->_position.angle(this->_targetPos);
 	auto &anim = this->_anims[angleToDirection(angle, this->_anims.size())];
 
 	if (anim.getLayer() == layer && anim())
-		this->_displayAnim(anim.getAnim());
+		this->_displayAnim(canvas, anim.getAnim());
 }
 
 void Projectile::clean()
@@ -455,6 +458,6 @@ void Projectile::pushUserType(sol::state &state)
 
 	type["manager"] = &Projectile::manager;
 	type["update"] = &Projectile::update;
-	type["render"] = &Projectile::render;
+	type["render"] = [](Projectile &projectile, int layer) { projectile.render(game->screen->getRenderTarget(), layer); };
 	type["disposable"] = sol::property(&Projectile::isDisposable);
 }

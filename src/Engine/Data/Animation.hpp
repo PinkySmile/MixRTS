@@ -7,13 +7,22 @@
 
 
 #include <filesystem>
+#include <memory>
 #include <nlohmann/json_fwd.hpp>
 #include <sol/forward.hpp>
+#include <SFML/Graphics/RenderTarget.hpp>
+#include <SFML/Graphics/Shader.hpp>
 #include "forward.hpp"
 #include "Screen.hpp"
 #include "Sprite.hpp"
 #include "Vector.hpp"
 #include "Utils.hpp"
+
+//! Sprite prepared by Animation::getSprite(), plus the frame shader when one is loaded.
+struct AnimationSprite {
+	Sprite &sprite;
+	sf::Shader *shader;
+};
 
 class MYDLL_API Animation {
 public:
@@ -24,7 +33,8 @@ public:
 	};
 
 	Animation(const Mod &base, const nlohmann::json &json);
-	Sprite &getSprite();
+	//! Prepares the sprite, applies shader uniforms, and returns the sprite with its shader (or nullptr).
+	AnimationSprite getSprite(sf::RenderTarget &canvas, Vector2f position);
 	void setColor(const HSLColor &color);
 	HSLColor getColor() const;
 	Blending getBlending() const;
@@ -42,7 +52,24 @@ private:
 		PAL_MASK
 	};
 
+	enum UniformSource {
+		UNIFORM_SCREEN_TEXTURE,
+		UNIFORM_SCREEN_SIZE,
+		UNIFORM_THIS_POSITION,
+		UNIFORM_THIS_OFFSET_POSITION,
+		UNIFORM_NUMBER
+	};
+
+	struct ShaderUniform {
+		std::string name;
+		UniformSource source;
+		float number = 0;
+	};
+
 	void _reloadPalette();
+	void _loadShader(const Mod &base, const nlohmann::json &json);
+	void _applyShaderUniforms(sf::RenderTarget &canvas, Vector2f position);
+	static const sf::Texture &_canvasTexture(sf::RenderTarget &canvas);
 
 	Sprite _sprite;
 	Vector2f _offset = {0, 0};
@@ -55,6 +82,8 @@ private:
 	std::string _palMask;
 	bool _requiresPaletteReload = false;
 	Vector2b _mirror = {false, false};
+	std::shared_ptr<sf::Shader> _shader;
+	std::vector<ShaderUniform> _uniforms;
 
 
 	std::optional<std::array<Color, 256>> _cache;

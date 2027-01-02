@@ -310,7 +310,7 @@ struct MYDLL_API ObjectTurret {
 	ObjectTurret(GameObject *parent, const Mod &base, const std::unordered_map<std::string, std::vector<Animation>> &animList, const nlohmann::json &j);
 	ObjectTurret(GameObject *parent, const ObjectTurret &other);
 	void update();
-	void render(int layer);
+	void render(sf::RenderTarget &canvas, int layer);
 	void attack();
 };
 
@@ -600,7 +600,7 @@ public:
 	virtual GameObject *copy() const;
 	virtual void update();
 	void clean();
-	virtual void render(int layer);
+	virtual void render(sf::RenderTarget &canvas, int layer);
 	void linkTo(GameObject *parent);
 	void unlinkFromParent();
 	void setColor(const HSLColor &color);
@@ -619,7 +619,7 @@ public:
 	void deinitGlobalGrid();
 	void crushedBy(GameObject *crusher);
 	unsigned getBottom() const;
-	void drawSkirt() const;
+	void drawSkirt(sf::RenderTarget &canvas) const;
 	void setDirection(float angle);
 	void setPosition(const Vector2f &pos);
 	void setAltitude(int altitude);
@@ -645,7 +645,7 @@ public:
 	void select() const;
 	void playBuiltSound(Vector2f pos) const;
 	void clearOrders();
-	void renderPathFindingPath() const;
+	void renderPathFindingPath(sf::RenderTarget &canvas) const;
 	//! Fills \a out with the internal values of this object (debug tool).
 	//! \param alive Set of the objects currently alive, used to avoid following dangling pointers.
 	void getDebugInfo(DebugInfoList &out, const std::unordered_set<const GameObject *> &alive) const;
@@ -899,7 +899,7 @@ protected:
 	//! Returns the selected target
 	GameObject *_getClosestResourceDump();
 	bool _shortenOrder(Order &o);
-	void _displayAnim(Animation &anim, Vector2f offset = {}) const;
+	void _displayAnim(sf::RenderTarget &canvas, Animation &anim, Vector2f offset = {}) const;
 
 	// Stealth
 	void _updateStealth();

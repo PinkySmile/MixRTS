@@ -7,6 +7,7 @@
 
 
 #include <sol/forward.hpp>
+#include <SFML/Graphics/RenderTarget.hpp>
 #include "forward.hpp"
 #include "Cursor.hpp"
 #include "Resources/MSVCMacros.hpp"
@@ -20,7 +21,7 @@ private:
 public:
 	CursorAnimation(const Mod &base, const nlohmann::json &json, const nlohmann::json &gen);
 	void update();
-	void render() const;
+	void render(sf::RenderTarget &canvas) const;
 
 	static void pushUserType(sol::state &state);
 };

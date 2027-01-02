@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <nlohmann/json_fwd.hpp>
 #include <sol/forward.hpp>
+#include <SFML/Graphics/RenderTarget.hpp>
 #include "forward.hpp"
 #include "Utils.hpp"
 #include "Vector.hpp"
@@ -47,7 +48,7 @@ public:
 	[[nodiscard]] bool isFinished() const;
 	//! Repeats the animation for \a ticks updates, then removes the effect. A \a ticks of 0 removes it on the next update.
 	void repeatFor(unsigned ticks);
-	void render();
+	void render(sf::RenderTarget &canvas);
 	void playSound() const;
 	void setPosition(Vector2f pos);
 	void setColor(HSLColor color);
